@@ -411,6 +411,11 @@
   </div>
   <p class="muted small"><span id="pianoState"></span>Piano recording: Salamander Grand Piano by Alexander Holm (CC BY 3.0).</p>
 
+  <h3>Sing along (headphones)</h3>
+  <label class="toggle"><span>Keep the note playing softly while you sing</span><input type="checkbox" id="setAlong"></label>
+  <p class="muted small">Hearing the note while you sing makes it much easier to find its middle. This needs headphones: through the speaker, the app would hear its own note instead of you. It plays a short beep to check.</p>
+  <p class="small" id="alongState" hidden></p>
+
   <h3>Microphone sensitivity</h3>
   <p class="muted small">If the app misses your singing (common with headset mics), turn this up. If it reacts to background noise, turn it down.</p>
   <div class="seg" id="setSens">
@@ -568,9 +573,44 @@ function playNote(midi, dur = 0.7, when = 0) {
   voices.add(v);
   nodes[0].onended = () => voices.delete(v);
   // Ignore the mic until the note has died away, plus 150 ms and the output latency.
-  const lat = (ctx.outputLatency || ctx.baseLatency || 0) * 1000;
-  quietUntil = Math.max(quietUntil, performance.now() + (t0 - now + dur + 0.35) * 1000 + lat + 150);
+  // Not needed in Sing along mode: headphones were checked, so the mic can't hear the note.
+  if (!singAlongOn()) {
+    const lat = (ctx.outputLatency || ctx.baseLatency || 0) * 1000;
+    quietUntil = Math.max(quietUntil, performance.now() + (t0 - now + dur + 0.35) * 1000 + lat + 150);
+  }
   return v;
+}
+
+// Sing along: a soft, steady copy of the target keeps playing while you sing (headphones only).
+const DRONE_GAIN = 0.32, DRONE_MAX_MS = 20000;
+let drone = null;
+let alongVerified = false;      // set by checkHeadphones(); the preference itself is settings.singAlong
+const singAlongOn = () => settings.singAlong && alongVerified && micState === 'on';
+function startDrone(midi) {
+  stopDrone();
+  if (!singAlongOn()) return;
+  ensureAudio();
+  const t0 = ctx.currentTime + 0.005, f = midiToFreq(midi);
+  const out = ctx.createGain(), env = ctx.createGain();
+  out.gain.value = DRONE_GAIN;
+  env.gain.setValueAtTime(0, t0);
+  env.gain.linearRampToValueAtTime(1, t0 + 0.15);          // fades in under the piano attack
+  env.connect(out); out.connect(master);
+  const nodes = [['triangle', 1, 1], ['sine', 2, 0.28], ['sine', 3, 0.1]].map(([type, mult, gain]) => {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.value = f * mult; g.gain.value = gain;
+    o.connect(g); g.connect(env); o.start(t0);
+    return o;
+  });
+  drone = { midi, out, nodes, timer: setTimeout(() => stopDrone(0.4), DRONE_MAX_MS) };
+}
+function stopDrone(fade = 0.05) {
+  if (!drone) return;
+  const t = ctx.currentTime;
+  drone.out.gain.setTargetAtTime(0, t, fade);
+  drone.nodes.forEach(o => { try { o.stop(t + fade * 8 + 0.05); } catch {} });
+  clearTimeout(drone.timer);
+  drone = null;
 }
 
 /** Quickly fade out everything that is playing or scheduled. */
@@ -582,7 +622,8 @@ function stopAll() {
     v.nodes.forEach(o => { try { o.stop(t + 0.12); } catch {} });
   }
   voices.clear();
-  quietUntil = performance.now() + 120 + 150;
+  stopDrone();
+  if (!singAlongOn()) quietUntil = performance.now() + 120 + 150;
 }
 
 /* =====================================================================
@@ -672,6 +713,33 @@ function readPitch(now) {
     if (hist.length > 5) hist.shift();
   }
   return { midi: hist.length >= 3 ? median(hist) : null, muted: false };
+}
+
+/**
+ * Headphone check for Sing along: play a short beep and listen for it.
+ * Resolves true if the mic did NOT hear it (headphones), false if it did (speaker), null if it can't check.
+ */
+let checkingPhones = false, lastPhoneCheck = 0;
+async function checkHeadphones() {
+  if (micState !== 'on' || !analyser || checkingPhones) return null;
+  checkingPhones = true;
+  ensureAudio(); stopAll();
+  const testMidi = 76, testF = midiToFreq(testMidi);          // E5, a clear short beep
+  const out = ctx.createGain();
+  out.connect(master);
+  toneVoice(testMidi, 0.5, ctx.currentTime + 0.02, out);
+  quietUntil = Math.max(quietUntil, performance.now() + 1400);  // don't grade the beep
+  const buf = new Float32Array(FFT_SIZE), start = performance.now();
+  let heard = 0;
+  while (performance.now() - start < 1200) {                  // covers Bluetooth delay too
+    await new Promise(r => setTimeout(r, 20));
+    if (!analyser) break;
+    analyser.getFloatTimeDomainData(buf);
+    const [f, clarity] = detector.findPitch(buf, ctx.sampleRate);
+    if (clarity > 0.8 && f > 0 && Math.abs(1200 * Math.log2(f / testF)) < 60) heard++;
+  }
+  checkingPhones = false; lastPhoneCheck = performance.now();
+  return heard < 4;
 }
 
 /* =====================================================================
@@ -896,7 +964,7 @@ function feedbackTick(p, dt, now) {
       fb.inTune = false;
       setStatusSoft(now - Math.max(fb.quietSince, fb.lastHeard) > CANT_HEAR_MS
         ? 'Can’t hear you clearly. Sing a little louder, or turn up Microphone sensitivity in Settings.'
-        : 'Now sing the note.');
+        : singAlongOn() ? 'Sing along with the note.' : 'Now sing the note.');
     }
     return;
   }
@@ -928,6 +996,7 @@ function onHit(target) {
   pulseHit(els.targetBox);
   if (state.view === 'run') { runHit(); return; }
   hold.latched = true; hold.awayMs = 0;
+  stopDrone(0.25);
   setRing(els.targetRing, 1);
   setStatus(`Nice! You hit ${noteName(target)}.`, 1200);
 }
@@ -1195,7 +1264,8 @@ function setNoteTarget() {
   $('runHint').hidden = true; $('btnSkip').classList.remove('pulse');
   resetHold();
   showTarget(m); ensureKeyVisible(m); renderDots();
-  setStatus('Your turn: sing the highlighted note.', 900);
+  startDrone(m);
+  setStatus(singAlongOn() ? 'Your turn: sing along with the note.' : 'Your turn: sing the highlighted note.', 900);
 }
 function renderDots() {
   const box = $('runDots'), notes = run.rounds[run.r] || [];
@@ -1213,6 +1283,7 @@ function advance(msg) {
   const tok = ++run.token;
   if (run.i < run.rounds[run.r].length) { setNoteTarget(); if (msg) setStatus(`${msg} Next note.`, 700); return; }
   run.phase = 'between';
+  stopDrone(0.15);
   renderDots(); setSkipLabel();
   const next = run.rounds[run.r + 1];
   let t = 'Round done.';
@@ -1262,7 +1333,7 @@ $('exChangeRange').onclick = () => openSheet();
    8. Settings and persistence
    ===================================================================== */
 const STORE_KEY = 'singing-trainer:v1';
-const settings = { range: null, tolerance: 25, octave: null, safetySeen: false, sound: 'piano', sensitivity: 'normal' };
+const settings = { range: null, tolerance: 25, octave: null, safetySeen: false, sound: 'piano', sensitivity: 'normal', singAlong: false };
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
@@ -1273,6 +1344,7 @@ function load() {
     settings.safetySeen = s.safetySeen === true;
     if (['piano', 'tone'].includes(s.sound)) settings.sound = s.sound;
     if (s.sensitivity in SENSITIVITY) settings.sensitivity = s.sensitivity;
+    settings.singAlong = s.singAlong === true;
   } catch {}
 }
 function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch {} }
@@ -1308,7 +1380,55 @@ function renderSettings() {
   $('setOct').checked = octaveOn();
   setMeterZone();
   updatePianoState();
+  renderAlong();
 }
+
+// Sing along: the switch is the user's preference; it only takes effect once a beep check
+// shows the mic can't hear the speaker. Re-checked after Start and whenever audio devices change.
+let alongMsg = '';
+function renderAlong() {
+  const box = $('alongState'), input = $('setAlong');
+  input.checked = settings.singAlong;
+  input.disabled = checkingPhones;
+  let t = alongMsg, warn = false;
+  if (checkingPhones) t = 'Checking for headphones… (you’ll hear a short beep)';
+  else if (settings.singAlong && micState !== 'on') { t = 'Waiting for the microphone.'; warn = true; }
+  else if (settings.singAlong && !alongVerified) warn = true;
+  else if (settings.singAlong) t = 'On: headphones detected.';
+  box.hidden = !t;
+  box.textContent = t;
+  box.style.color = warn ? 'var(--warn)' : 'var(--good)';
+}
+const SPEAKER_MSG = 'Paused: the microphone heard the test beep, so it sounds like the phone’s speaker is in use. Plug in headphones and it will check again.';
+async function verifyHeadphones(announce) {
+  if (!settings.singAlong) { alongVerified = false; renderAlong(); return; }
+  stopDrone();
+  alongVerified = false; alongMsg = '';
+  const p = checkHeadphones();
+  renderAlong();
+  const ok = await p;
+  if (ok === null) { renderAlong(); return; }
+  alongVerified = ok;
+  alongMsg = ok ? '' : SPEAKER_MSG;
+  renderAlong();
+  if (announce || !ok) toast(ok ? 'Headphones detected: Sing along is on.' : 'Sing along paused: no headphones detected.', 3000);
+  if (ok && state.view === 'free' && state.freeTarget != null && !hold.latched) startDrone(state.freeTarget);
+  if (ok && state.view === 'run' && run.phase === 'sing') startDrone(run.rounds[run.r][run.i]);
+}
+$('setAlong').onchange = e => {
+  settings.singAlong = e.target.checked; save();
+  if (settings.singAlong) verifyHeadphones(true);
+  else { alongVerified = false; alongMsg = ''; stopDrone(); renderAlong(); }
+};
+// Plugging or unplugging headphones changes the audio devices: check again.
+let deviceTimer = 0;
+navigator.mediaDevices?.addEventListener?.('devicechange', () => {
+  if (!settings.singAlong || micState !== 'on' || checkingPhones) return;
+  if (performance.now() - lastPhoneCheck < 3000) return;    // some browsers fire this as the mic starts
+  stopDrone(); alongVerified = false; renderAlong();
+  clearTimeout(deviceTimer);
+  deviceTimer = setTimeout(() => verifyHeadphones(false), 1200);
+});
 function updatePianoState() {
   const total = pianoRaw.size, done = pianoBufs.size;
   const t = settings.sound !== 'piano' || !ctx ? ''
@@ -1378,6 +1498,7 @@ function currentTarget() {
 }
 function setView(v) {
   if (state.view === 'run' && v !== 'run' && run.phase !== 'idle') abortExercise();
+  stopDrone();
   state.view = v;
   const show = new Set(VIEWS[v] || []);
   for (const id of ALL_SECTIONS) $(id).hidden = !show.has(id);
@@ -1404,8 +1525,12 @@ function onKeyPress(m) {
     // Hearing a reference is fine mid-exercise; it doesn't change the target.
   } else stopAll();
   playNote(m);
+  if (state.view === 'free') startDrone(m);
 }
-$('replayTarget').onclick = () => { if (state.freeTarget != null) { stopAll(); resetHold(); playNote(state.freeTarget); } };
+$('replayTarget').onclick = () => {
+  if (state.freeTarget == null) return;
+  stopAll(); resetHold(); playNote(state.freeTarget); startDrone(state.freeTarget);
+};
 $('modeFree').onclick = () => setView('free');
 $('modeEx').onclick = () => { if (state.view !== 'run') setView('list'); };
 
@@ -1419,6 +1544,7 @@ $('micRetry').onclick = async () => {
     toast('Microphone on');
     if (state.view === 'presets') $('presetFinder').hidden = false;
     renderSettings();
+    verifyHeadphones(false);
   }
 };
 
@@ -1434,7 +1560,8 @@ async function requestWakeLock() {
 }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') requestWakeLock();
-  else if (state.view === 'run' && run.phase === 'demo') { run.token++; stopAll(); run.phase = 'sing'; setSkipLabel(); setNoteTarget(); }
+  else stopDrone();
+  if (document.visibilityState === 'hidden' && state.view === 'run' && run.phase === 'demo') { run.token++; stopAll(); run.phase = 'sing'; setSkipLabel(); setNoteTarget(); }
 });
 // iOS can suspend audio (calls, other apps). Any tap resumes it.
 for (const ev of ['pointerdown', 'touchend', 'click']) {
@@ -1479,6 +1606,7 @@ $('startBtn').onclick = async () => {
   if (settings.range) { setView('free'); centreOnRange(); }
   else if (ok) startRangeFinder('free');
   else showPresets('free');
+  if (ok) verifyHeadphones(false);
 };
 
 // Boot
@@ -1570,6 +1698,13 @@ async function runSelfTests() {
   const dl = await Promise.allSettled([...pianoRaw.values()]);
   const okCount = dl.filter(r => r.status === 'fulfilled' && r.value.byteLength > 1000).length;
   check('Piano: all recordings download', okCount === pianoRaw.size, `${okCount} of ${pianoRaw.size}`);
+
+  // Sing along never takes effect (or stops muting the mic) before the headphone check passes
+  const savedAlong = settings.singAlong, savedVerified = alongVerified;
+  settings.singAlong = true; alongVerified = false;
+  const blocked = !singAlongOn();
+  settings.singAlong = savedAlong; alongVerified = savedVerified;
+  check('Sing along stays off until headphones are confirmed', blocked);
 
   const failed = results.filter(r => r.result === 'FAIL').length;
   console.group(`Singing Trainer self-checks: ${results.length - failed}/${results.length} passed`);
