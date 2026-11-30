@@ -108,18 +108,23 @@
   .big.good { color: var(--good); }
   .big.dim { color: var(--muted); }
   .note-box.hit { animation: hit .55s ease-out; }
-  .note-box.hit .ring .fg { filter: drop-shadow(0 0 6px var(--good)); }
+  .ring .fg { transition: stroke-dashoffset 70ms linear, stroke-width .3s; }
+  .note-box.hit .ring .fg { stroke-width: 10; }
   @keyframes hit { 0% { transform: scale(1); } 35% { transform: scale(1.09); } 100% { transform: scale(1); } }
 
   .meter { position: relative; height: 44px; background: var(--panel); border-radius: 12px; overflow: hidden; }
   .meter .zone { position: absolute; top: 0; bottom: 0; left: 50%; transform: translateX(-50%); background: rgba(60,207,126,.16); border-left: 1px solid rgba(60,207,126,.35); border-right: 1px solid rgba(60,207,126,.35); }
   .meter .mid { position: absolute; top: 8px; bottom: 8px; left: 50%; width: 2px; margin-left: -1px; background: rgba(60,207,126,.6); }
-  .meter .needle { position: absolute; top: 5px; bottom: 5px; left: 50%; width: 8px; margin-left: -4px; border-radius: 4px; background: var(--muted); opacity: 0; transition: left 60ms linear, background-color .15s, opacity .15s; }
+  .meter .tick { position: absolute; top: 15px; bottom: 15px; width: 2px; margin-left: -1px; border-radius: 1px; background: #3a404c; }
+  .meter .needle { position: absolute; top: 5px; bottom: 5px; left: 50%; width: 8px; margin-left: -4px; border-radius: 4px; background: var(--muted); opacity: 0; transition: background-color .25s, opacity .25s; will-change: left; }
   .meter .needle.on { opacity: 1; }
+  .meter .needle.stale { opacity: .4; }
   .meter .needle.good { background: var(--good); }
   .meter .needle.warn { background: var(--warn); }
   .meter-labels { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-top: -6px; }
+  .meter-labels span { transition: color .25s; }
   .meter-labels span.act { color: var(--text); font-weight: 600; }
+  .big { transition: color .25s; }
   .status { text-align: center; font-size: 17px; min-height: 2.9em; display: flex; align-items: center; justify-content: center; }
   .debug { font: 12px/1.3 ui-monospace, Menlo, Consolas, monospace; color: var(--muted); text-align: center; }
 
@@ -222,6 +227,10 @@
   .toggle input:checked { background: var(--accent); border-color: var(--accent); }
   .toggle input:checked::after { transform: translateX(20px); background: #fff; }
   .sheet .full { width: 100%; margin-top: 10px; }
+  .level { position: relative; height: 14px; border-radius: 7px; background: var(--bg); margin-top: 12px; overflow: hidden; }
+  .level-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--accent); border-radius: 7px; }
+  .level-fill.over { background: var(--good); }
+  .level-mark { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: #fff; }
 
   /* ---------- Start screen and toast ---------- */
   .start {
@@ -395,6 +404,24 @@
   <div class="chips" id="setPresets"></div>
   <button class="btn full" id="setFinder">Find my range by singing</button>
 
+  <h3>Note sound</h3>
+  <div class="seg" id="setSound">
+    <button data-sound="piano">Piano</button>
+    <button data-sound="tone">Soft tone</button>
+  </div>
+  <p class="muted small"><span id="pianoState"></span>Piano recording: Salamander Grand Piano by Alexander Holm (CC BY 3.0).</p>
+
+  <h3>Microphone sensitivity</h3>
+  <p class="muted small">If the app misses your singing (common with headset mics), turn this up. If it reacts to background noise, turn it down.</p>
+  <div class="seg" id="setSens">
+    <button data-sens="low">Low</button>
+    <button data-sens="normal">Normal</button>
+    <button data-sens="high">High</button>
+    <button data-sens="max">Max</button>
+  </div>
+  <div class="level" aria-hidden="true"><div class="level-fill" id="levelFill"></div><div class="level-mark" id="levelMark"></div></div>
+  <p class="muted small" id="levelHint">Sing a note: the bar should reach past the white line.</p>
+
   <h3>How close counts as "in tune"</h3>
   <p class="muted small">Measured in cents: 100 cents is the gap between two neighbouring piano keys.</p>
   <div class="seg" id="setTol">
@@ -468,35 +495,79 @@ function ensureAudio() {
     // iOS unlock: play one silent sample inside the gesture.
     const b = ctx.createBuffer(1, 1, 22050), s = ctx.createBufferSource();
     s.buffer = b; s.connect(ctx.destination); s.start(0);
+    decodePiano();
   }
   if (ctx.state !== 'running') ctx.resume().catch(() => {});
   return ctx;
 }
 
-/** Play a note: triangle plus two soft sine harmonics, short attack, soft release. */
-function playNote(midi, dur = 0.7, when = 0) {
-  ensureAudio();
-  const now = ctx.currentTime;
-  const t0 = Math.max(now + 0.005, when || 0);
-  const f = midiToFreq(midi);
-  const env = ctx.createGain(), out = ctx.createGain();
+// Real piano: Salamander Grand Piano samples (Alexander Holm, CC BY 3.0), pinned on jsDelivr.
+// One recording every 3 keys (C, D♯, F♯, A); keys in between are pitch-shifted by one semitone.
+// Any sample that fails to load falls back to the synthesised tone.
+const PIANO_URL = 'https://cdn.jsdelivr.net/gh/Tonejs/audio@efd8296360f9526e379bfbe5c1698ff54d6a1d34/salamander/';
+const PIANO_FILES = { 0: 'C', 3: 'Ds', 6: 'Fs', 9: 'A' };
+const PIANO_GAIN = 3.5;         // the recordings peak around 0.2; this matches the soft tone's loudness
+const pianoRaw = new Map();    // MIDI -> Promise<ArrayBuffer> (downloads start on page load)
+const pianoBufs = new Map();   // MIDI -> decoded AudioBuffer
+let pianoFailed = 0;
+function prefetchPiano() {
+  for (let m = KB_LOW; m <= KB_HIGH; m++) {
+    const f = PIANO_FILES[pc(m)];
+    if (!f) continue;
+    const p = fetch(`${PIANO_URL}${f}${Math.floor(m / 12) - 1}.mp3`)
+      .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); });
+    p.catch(() => {});
+    pianoRaw.set(m, p);
+  }
+}
+function decodePiano() {         // decoding needs the AudioContext, so it runs after the Start tap
+  for (const [m, p] of pianoRaw) {
+    p.then(ab => new Promise((res, rej) => ctx.decodeAudioData(ab, res, rej)))
+      .then(buf => { pianoBufs.set(m, buf); updatePianoState(); })
+      .catch(() => { pianoFailed++; updatePianoState(); });
+  }
+}
+function pianoVoice(midi, dur, t0, out) {
+  const src0 = [0, -1, 1].map(d => midi + d).find(m => pianoBufs.has(m));
+  if (src0 == null) return null;
+  const src = ctx.createBufferSource(), env = ctx.createGain();
+  src.buffer = pianoBufs.get(src0);
+  src.playbackRate.value = Math.pow(2, (midi - src0) / 12);
+  env.gain.setValueAtTime(PIANO_GAIN, t0);
+  env.gain.setTargetAtTime(0, t0 + dur, 0.1);              // let it ring, then damp
+  src.connect(env); env.connect(out);
+  src.start(t0); src.stop(t0 + dur + 0.7);
+  return [src];
+}
+/** Synth fallback: triangle plus two soft sine harmonics, short attack, soft release. */
+function toneVoice(midi, dur, t0, out) {
+  const f = midiToFreq(midi), env = ctx.createGain();
   env.gain.setValueAtTime(0, t0);
   env.gain.linearRampToValueAtTime(0.6, t0 + 0.012);
   env.gain.setTargetAtTime(0.38, t0 + 0.012, 0.12);      // gentle decay to sustain
   env.gain.setTargetAtTime(0, t0 + dur, 0.09);            // soft release
-  env.connect(out); out.connect(master);
+  env.connect(out);
   const partials = [['triangle', 1, 1], ['sine', 2, 0.28], ['sine', 3, 0.1]];
-  const end = t0 + dur + 0.6;
-  const oscs = partials.map(([type, mult, gain]) => {
+  return partials.map(([type, mult, gain]) => {
     const o = ctx.createOscillator(), g = ctx.createGain();
     o.type = type; o.frequency.value = f * mult; g.gain.value = gain;
-    o.connect(g); g.connect(env); o.start(t0); o.stop(end);
+    o.connect(g); g.connect(env); o.start(t0); o.stop(t0 + dur + 0.6);
     return o;
   });
-  const v = { out, oscs };
+}
+
+/** Play a note now (or at audio time `when`), using the piano if it's loaded. */
+function playNote(midi, dur = 0.7, when = 0) {
+  ensureAudio();
+  const now = ctx.currentTime;
+  const t0 = Math.max(now + 0.005, when || 0);
+  const out = ctx.createGain();
+  out.connect(master);
+  const nodes = (settings.sound === 'piano' && pianoVoice(midi, dur, t0, out)) || toneVoice(midi, dur, t0, out);
+  const v = { out, nodes };
   voices.add(v);
-  oscs[0].onended = () => voices.delete(v);
-  // Ignore the mic until the tone has died away, plus 150 ms and the output latency.
+  nodes[0].onended = () => voices.delete(v);
+  // Ignore the mic until the note has died away, plus 150 ms and the output latency.
   const lat = (ctx.outputLatency || ctx.baseLatency || 0) * 1000;
   quietUntil = Math.max(quietUntil, performance.now() + (t0 - now + dur + 0.35) * 1000 + lat + 150);
   return v;
@@ -508,7 +579,7 @@ function stopAll() {
   const t = ctx.currentTime;
   for (const v of voices) {
     v.out.gain.setTargetAtTime(0, t, 0.015);
-    v.oscs.forEach(o => { try { o.stop(t + 0.12); } catch {} });
+    v.nodes.forEach(o => { try { o.stop(t + 0.12); } catch {} });
   }
   voices.clear();
   quietUntil = performance.now() + 120 + 150;
@@ -517,7 +588,16 @@ function stopAll() {
 /* =====================================================================
    3. Mic input and pitch detection
    ===================================================================== */
-const FFT_SIZE = 2048, MIN_CLARITY = 0.9, NOISE_RMS = 0.008, MIN_HZ = 60, MAX_HZ = 1200;
+const FFT_SIZE = 2048, MIN_CLARITY = 0.9, MIN_HZ = 60, MAX_HZ = 1200;
+// Mic sensitivity: the quietest input (RMS) treated as singing, and the minimum clarity.
+// Quiet headset mics need a lower gate; "max" also accepts slightly less clean pitch.
+const SENSITIVITY = {
+  low: { rms: 0.015, clarity: 0.9 },
+  normal: { rms: 0.005, clarity: 0.9 },
+  high: { rms: 0.002, clarity: 0.88 },
+  max: { rms: 0.0008, clarity: 0.85 },
+};
+const GAP_BRIDGE_MS = 200;     // keep the last reading through dropouts shorter than this
 let PitchDetector = null, detector = null, analyser = null, micStream = null, micBuf = null;
 let micState = 'off';          // off | on | error
 let pitchyTry = 0;
@@ -567,26 +647,28 @@ async function startMic() {
 
 // Smoothed pitch: median of the last 5 good frames.
 const hist = [];
-let misses = 0;
+let lastGoodAt = 0;
 const raw = { f: 0, clarity: 0, rms: 0 };
 /** Returns { midi: smoothed fractional MIDI or null, muted: true while our own tone plays }. */
 function readPitch(now) {
+  raw.rms = 0; raw.f = 0; raw.clarity = 0;
   if (micState !== 'on' || !analyser) { hist.length = 0; return { midi: null, muted: false }; }
-  if (now < quietUntil) { hist.length = 0; misses = 0; return { midi: null, muted: true }; }
   analyser.getFloatTimeDomainData(micBuf);
   let sum = 0;
   for (let i = 0; i < micBuf.length; i++) sum += micBuf[i] * micBuf[i];
-  raw.rms = Math.sqrt(sum / micBuf.length); raw.f = 0; raw.clarity = 0;
+  raw.rms = Math.sqrt(sum / micBuf.length);         // read even while muted, for the level bar
+  if (now < quietUntil) { hist.length = 0; return { midi: null, muted: true }; }
+  const sens = SENSITIVITY[settings.sensitivity];
   let midi = null;
-  if (raw.rms >= NOISE_RMS) {
+  if (raw.rms >= sens.rms) {
     const [f, clarity] = detector.findPitch(micBuf, ctx.sampleRate);
     raw.f = f; raw.clarity = clarity;
-    if (clarity >= MIN_CLARITY && f >= MIN_HZ && f <= MAX_HZ) midi = freqToMidi(f);
+    if (clarity >= sens.clarity && f >= MIN_HZ && f <= MAX_HZ) midi = freqToMidi(f);
   }
   if (midi === null) {
-    if (++misses >= 4) hist.length = 0;       // short dropouts keep the last reading
+    if (now - lastGoodAt > GAP_BRIDGE_MS) hist.length = 0;   // short dropouts keep the last reading
   } else {
-    misses = 0; hist.push(midi);
+    lastGoodAt = now; hist.push(midi);
     if (hist.length > 5) hist.shift();
   }
   return { midi: hist.length >= 3 ? median(hist) : null, muted: false };
@@ -689,14 +771,53 @@ function setStatus(t, lockMs = 0) {
   if (lockMs) statusLockUntil = now + lockMs;
   if (t !== statusText) { statusText = t; els.status.textContent = t; }
 }
+/** Change the status only once a new message has been wanted for `delay` ms (stops flicker). */
+const softStatus = { text: '', since: 0 };
+function setStatusSoft(t, delay = 280) {
+  const now = performance.now();
+  if (t !== softStatus.text) { softStatus.text = t; softStatus.since = now; }
+  if (t === statusText || now - softStatus.since >= delay || !statusText) setStatus(t);
+}
 function setText(el, t) { if (el.textContent !== t) el.textContent = t; }
-function setMeterZone() { els.zone.style.width = settings.tolerance * 2 + '%'; }
+
+// The meter spans ±3 keys (±300 cents). The middle half of the bar is ±50 cents for detail
+// near the target; each outer quarter squeezes in the remaining 50 to 300 cents.
+const METER_INNER = 50, METER_OUTER = 300;
+function meterPos(c) {
+  const a = Math.min(Math.abs(c), METER_OUTER);
+  const half = a <= METER_INNER ? (a / METER_INNER) * 25 : 25 + ((a - METER_INNER) / (METER_OUTER - METER_INNER)) * 25;
+  return 50 + Math.sign(c) * half;
+}
+function buildMeterTicks() {
+  const meter = els.zone.parentElement;
+  for (const c of [-200, -100, 100, 200]) {
+    const t = document.createElement('div');
+    t.className = 'tick'; t.style.left = meterPos(c) + '%';
+    meter.insertBefore(t, els.needle);
+  }
+}
+function setMeterZone() { els.zone.style.width = (meterPos(settings.tolerance) - 50) * 2 + '%'; }
+
+const NEEDLE_TAU = 70;          // ms; smooths the needle without adding noticeable lag
+const GRACE_MS = 350;           // keep showing the last reading this long after the voice drops out
+const mv = { shown: false, c: 0, lastSeen: 0 };
 function meterIdle() {
+  mv.shown = false;
   els.needle.className = 'needle';
   for (const l of [els.lblLow, els.lblOk, els.lblHigh]) l.classList.remove('act');
 }
-function setMeter(c, inTune) {
-  els.needle.style.left = (50 + clamp(c, -50, 50)) + '%';
+/** Draw the needle at c cents (null = nothing heard this frame). */
+function drawMeter(c, inTune, dt, now) {
+  if (c == null) {
+    if (!mv.shown) return;
+    if (now - mv.lastSeen > GRACE_MS) meterIdle();
+    else els.needle.classList.add('stale');
+    return;
+  }
+  c = clamp(c, -METER_OUTER - 20, METER_OUTER + 20);
+  mv.c = mv.shown ? mv.c + (c - mv.c) * (1 - Math.exp(-dt / NEEDLE_TAU)) : c;
+  mv.shown = true; mv.lastSeen = now;
+  els.needle.style.left = meterPos(mv.c) + '%';
   els.needle.className = 'needle on ' + (inTune ? 'good' : 'warn');
   els.lblLow.classList.toggle('act', !inTune && c < 0);
   els.lblOk.classList.toggle('act', inTune);
@@ -710,10 +831,10 @@ function showTarget(m) {
   setText(els.targetName, m == null ? '—' : noteName(m));
   setKeyTarget(m);
 }
-/** Plain-language advice for an off-pitch note (c = cents from target). */
-function offText(c) {
-  const low = c < 0, a = Math.abs(c), keys = Math.round(a / 100);
-  if (a <= 50) return low ? 'A little too low. Go up slightly.' : 'A little too high. Go down slightly.';
+/** Plain-language advice for an off-pitch note (c = cents from target, keyOff = whole keys off). */
+function offText(c, keyOff = Math.round(c / 100)) {
+  const low = c < 0, keys = Math.abs(keyOff);
+  if (keys === 0) return low ? 'A little too low. Go up slightly.' : 'A little too high. Go down slightly.';
   if (keys % 12 === 0) {
     const n = keys / 12;
     return `Right note, but ${n === 1 ? 'an octave' : n + ' octaves'} too ${low ? 'low' : 'high'}.`;
@@ -726,42 +847,66 @@ function pulseHit(box) {
 }
 
 const hold = { progress: 0, latched: false, awayMs: 0 };
-function resetHold() { hold.progress = 0; hold.latched = false; hold.awayMs = 0; setRing(els.targetRing, 0); }
+function resetHold() {
+  hold.progress = 0; hold.latched = false; hold.awayMs = 0; setRing(els.targetRing, 0);
+  fb.inTune = false; fb.quietSince = performance.now();
+}
+
+// Display state: the shown note name only changes once the voice is clearly on a different key
+// (hysteresis), and "in tune" needs a few extra cents of drift before it switches off.
+const fb = { note: null, lastHeard: 0, inTune: false, quietSince: 0, lastC: 0 };
+const NOTE_HYSTERESIS = 0.62, TUNE_HYSTERESIS = 4, CANT_HEAR_MS = 4000;
+function resetFeedback() { fb.note = null; fb.inTune = false; fb.quietSince = performance.now(); meterIdle(); }
+function clearSung() { fb.note = null; showSung(null); setSungKey(null); }
 
 /** Runs every frame in Free mode and while singing in an exercise. */
-function feedbackTick(p, dt) {
+function feedbackTick(p, dt, now) {
   const target = currentTarget();
   const sm = p.midi;
+  if (sm != null) {
+    if (fb.note == null || Math.abs(sm - fb.note) > NOTE_HYSTERESIS) fb.note = Math.round(sm);
+    fb.lastHeard = now;
+  } else if (now - fb.lastHeard > GRACE_MS) fb.note = null;
+
   if (target == null) {
-    meterIdle(); showSung(sm); setSungKey(sm == null ? null : Math.round(sm));
+    meterIdle(); showSung(fb.note); setSungKey(fb.note);
     setStatus(micState === 'on' ? 'Tap a key below to hear a note, then sing it back.' : 'Tap a key below to hear a note.');
     return;
   }
   if (state.view === 'run' && run.phase !== 'sing') {
-    meterIdle(); showSung(null); setSungKey(null);
+    meterIdle(); clearSung();
     if (run.phase === 'demo') setStatus('Listen…');
     return;
   }
-  if (micState !== 'on') { meterIdle(); showSung(null); setSungKey(null); setStatus('The microphone is off, so the app can’t hear you yet.'); return; }
+  if (micState !== 'on') { meterIdle(); clearSung(); setStatus('The microphone is off, so the app can’t hear you yet.'); return; }
   if (p.muted) {
-    meterIdle(); showSung(null); setSungKey(null);
+    meterIdle(); clearSung(); fb.quietSince = now;
     if (!hold.latched) setStatus('Listen…');
     return;
   }
   if (sm == null) {
-    meterIdle(); showSung(null); setSungKey(null);
+    drawMeter(null, false, dt, now);
+    const graced = fb.note != null;            // briefly keep showing the last note
+    showSung(fb.note, graced && fb.inTune);
+    setSungKey(fb.note, graced ? (fb.inTune ? 'ok' : 'off') : '');
     if (hold.latched) { hold.awayMs += dt; if (hold.awayMs > 400) resetHold(); return; }
     hold.progress = Math.max(0, hold.progress - dt);
     setRing(els.targetRing, hold.progress / holdNeeded());
-    setStatus('Now sing the note.');
+    if (!graced) {
+      fb.inTune = false;
+      setStatusSoft(now - Math.max(fb.quietSince, fb.lastHeard) > CANT_HEAR_MS
+        ? 'Can’t hear you clearly. Sing a little louder, or turn up Microphone sensitivity in Settings.'
+        : 'Now sing the note.');
+    }
     return;
   }
   let c = (sm - target) * 100;
   if (octaveOn()) c = foldOctave(c);
-  const inTune = Math.abs(c) <= settings.tolerance;
-  setMeter(c, inTune);
-  showSung(sm, inTune);
-  setSungKey(Math.round(sm), inTune ? 'ok' : 'off');
+  const inTune = Math.abs(c) <= settings.tolerance + (fb.inTune ? TUNE_HYSTERESIS : 0);
+  fb.inTune = inTune; fb.lastC = c;
+  drawMeter(c, inTune, dt, now);
+  showSung(fb.note, inTune);
+  setSungKey(fb.note, inTune ? 'ok' : 'off');
   if (hold.latched) {                       // Free mode: already hit, wait until they stop or drift
     if (inTune) hold.awayMs = 0;
     else { hold.awayMs += dt; if (hold.awayMs > 300) resetHold(); }
@@ -769,7 +914,12 @@ function feedbackTick(p, dt) {
   }
   hold.progress = inTune ? hold.progress + dt : Math.max(0, hold.progress - dt * 1.5);
   setRing(els.targetRing, hold.progress / holdNeeded());
-  setStatus(inTune ? 'In tune! Hold it…' : offText(c));
+  if (inTune) setStatusSoft('In tune! Hold it…', 120);
+  else {
+    let keyOff = fb.note - target;
+    if (octaveOn()) keyOff = Math.round(foldOctave(keyOff * 100) / 100);
+    setStatusSoft(offText(c, keyOff));
+  }
   if (hold.progress >= holdNeeded()) onHit(target);
 }
 const holdNeeded = () => (state.view === 'run' ? 500 : 1000);
@@ -1112,7 +1262,7 @@ $('exChangeRange').onclick = () => openSheet();
    8. Settings and persistence
    ===================================================================== */
 const STORE_KEY = 'singing-trainer:v1';
-const settings = { range: null, tolerance: 25, octave: null, safetySeen: false };
+const settings = { range: null, tolerance: 25, octave: null, safetySeen: false, sound: 'piano', sensitivity: 'normal' };
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
@@ -1121,6 +1271,8 @@ function load() {
     if ([15, 25, 35].includes(s.tolerance)) settings.tolerance = s.tolerance;
     if (typeof s.octave === 'boolean') settings.octave = s.octave;
     settings.safetySeen = s.safetySeen === true;
+    if (['piano', 'tone'].includes(s.sound)) settings.sound = s.sound;
+    if (s.sensitivity in SENSITIVITY) settings.sensitivity = s.sensitivity;
   } catch {}
 }
 function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch {} }
@@ -1150,18 +1302,56 @@ function renderSettings() {
   }
   $('setFinder').hidden = micState !== 'on';
   for (const b of $('setTol').children) b.setAttribute('aria-pressed', String(+b.dataset.tol === settings.tolerance));
+  for (const b of $('setSound').children) b.setAttribute('aria-pressed', String(b.dataset.sound === settings.sound));
+  for (const b of $('setSens').children) b.setAttribute('aria-pressed', String(b.dataset.sens === settings.sensitivity));
+  $('levelMark').style.left = levelPos(SENSITIVITY[settings.sensitivity].rms) + '%';
   $('setOct').checked = octaveOn();
   setMeterZone();
+  updatePianoState();
+}
+function updatePianoState() {
+  const total = pianoRaw.size, done = pianoBufs.size;
+  const t = settings.sound !== 'piano' || !ctx ? ''
+    : done === total ? ''
+    : done + pianoFailed < total ? `Loading piano (${done} of ${total})… `
+    : 'Some piano notes couldn’t load, so those play as a soft tone. ';
+  setText($('pianoState'), t);
 }
 $('setTol').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   settings.tolerance = +b.dataset.tol; save(); renderSettings();
 });
+$('setSound').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  settings.sound = b.dataset.sound; save(); renderSettings();
+  stopAll();
+  playNote(settings.range ? Math.round((settings.range.low + settings.range.high) / 2) : 57);   // preview
+});
+$('setSens').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  settings.sensitivity = b.dataset.sens; save(); renderSettings();
+});
+
+// Live input level in the settings sheet: -66 dB .. -6 dB across the bar.
+const levelPos = rms => clamp((20 * Math.log10(Math.max(rms, 1e-6)) + 66) / 60 * 100, 0, 100);
+let levelShown = 0;
+function drawLevel(dt) {
+  const target = levelPos(raw.rms);
+  levelShown = target > levelShown ? target : levelShown + (target - levelShown) * (1 - Math.exp(-dt / 250));
+  const fill = $('levelFill');
+  fill.style.width = levelShown + '%';
+  fill.classList.toggle('over', raw.rms >= SENSITIVITY[settings.sensitivity].rms);
+  setText($('levelHint'), micState === 'on'
+    ? 'Sing a note: the bar should reach past the white line.'
+    : 'The microphone is off, so there’s no level to show.');
+}
 $('setOct').onchange = e => { settings.octave = e.target.checked; save(); };
 $('setFinder').onclick = () => { abortIfRunning(); startRangeFinder(state.view === 'list' ? 'list' : 'free'); };
 
-function openSheet() { renderSettings(); $('sheet').classList.add('open'); $('backdrop').classList.add('open'); }
+let sheetOpen = false;
+function openSheet() { renderSettings(); sheetOpen = true; $('sheet').classList.add('open'); $('backdrop').classList.add('open'); }
 function closeSheet() {
+  sheetOpen = false;
   $('sheet').classList.remove('open'); $('backdrop').classList.remove('open');
   if (state.view === 'list') renderExerciseList();
 }
@@ -1195,7 +1385,7 @@ function setView(v) {
   $('modeFree').setAttribute('aria-pressed', String(v === 'free'));
   $('modeEx').setAttribute('aria-pressed', String(exMode));
   if (v !== 'range') setKeyboardRange(settings.range);
-  setSungKey(null); meterIdle(); resetHold(); statusLockUntil = 0;
+  setSungKey(null); resetFeedback(); resetHold(); statusLockUntil = 0;
   if (v === 'free') { showTarget(state.freeTarget); $('replayTarget').disabled = state.freeTarget == null; }
   else if (v !== 'range') setKeyTarget(null);
   if (v === 'list') renderExerciseList();
@@ -1267,12 +1457,13 @@ function frame(now) {
   const p = readPitch(now);
   const v = state.view;
   if (v === 'range') rangeTick(p, dt);
-  else if (v === 'free' || v === 'run') feedbackTick(p, dt);
+  else if (v === 'free' || v === 'run') feedbackTick(p, dt, now);
   else setSungKey(p.midi == null ? null : Math.round(p.midi));
   if (v === 'run') runTick(now);
+  if (sheetOpen) drawLevel(dt);
   if (debugOn) {
     els.debug.hidden = false;
-    els.debug.textContent = `raw ${raw.f.toFixed(1)} Hz · clarity ${raw.clarity.toFixed(2)} · rms ${raw.rms.toFixed(3)} · ${p.muted ? 'muted' : p.midi == null ? '—' : p.midi.toFixed(2)}`;
+    els.debug.textContent = `raw ${raw.f.toFixed(1)} Hz · clarity ${raw.clarity.toFixed(2)} · ${(20 * Math.log10(Math.max(raw.rms, 1e-6))).toFixed(0)} dB · ${p.muted ? 'muted' : p.midi == null ? '—' : p.midi.toFixed(2)} · piano ${pianoBufs.size}/${pianoRaw.size}`;
   }
   requestAnimationFrame(frame);
 }
@@ -1292,8 +1483,10 @@ $('startBtn').onclick = async () => {
 
 // Boot
 load();
+prefetchPiano();
 renderKeyboard();
 setKeyboardRange(settings.range);
+buildMeterTicks();
 setMeterZone();
 renderSettings();
 setView('free');
@@ -1363,6 +1556,20 @@ async function runSelfTests() {
   // A narrow (under an octave) range hides octave exercises
   const narrow = { low: nameToMidi('C3'), high: nameToMidi('A3') };
   check('Range under an octave hides octave exercises', EXERCISES.filter(ex => !fits(ex, narrow)).map(e => e.id).join() === 'arp8,jump8,scale8');
+
+  // Meter scale: centre, ±50 cents at the quarter marks, ±3 keys at the ends, always increasing
+  let mono = true;
+  for (let c = -400; c < 400; c += 5) if (meterPos(c + 5) < meterPos(c)) mono = false;
+  check('Meter: centre, ±50 cents at quarters, ±300 cents at the ends, no reversals',
+    meterPos(0) === 50 && meterPos(-50) === 25 && meterPos(50) === 75 && meterPos(-300) === 0 && meterPos(300) === 100 && meterPos(900) === 100 && mono);
+
+  // Piano: every key is within one semitone of a recording, and the recordings download
+  let covered = true;
+  for (let m = KB_LOW; m <= KB_HIGH; m++) if (![0, -1, 1].some(d => pianoRaw.has(m + d))) covered = false;
+  check('Piano: every key is within 1 semitone of a recording', covered, `${pianoRaw.size} recordings`);
+  const dl = await Promise.allSettled([...pianoRaw.values()]);
+  const okCount = dl.filter(r => r.status === 'fulfilled' && r.value.byteLength > 1000).length;
+  check('Piano: all recordings download', okCount === pianoRaw.size, `${okCount} of ${pianoRaw.size}`);
 
   const failed = results.filter(r => r.result === 'FAIL').length;
   console.group(`Singing Trainer self-checks: ${results.length - failed}/${results.length} passed`);
