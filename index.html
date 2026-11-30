@@ -1,0 +1,1378 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0e1014">
+<meta name="color-scheme" content="dark">
+<title>Singing Trainer</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #0e1014;
+    --panel: #171a21;
+    --panel-2: #222631;
+    --line: #2c313c;
+    --text: #eceef2;
+    --muted: #9aa2b1;
+    --accent: #5b9dff;
+    --accent-ink: #08142b;
+    --good: #3ccf7e;
+    --warn: #f2a43a;
+    --white-w: 60px;
+    --black-w: 44px;
+    --kb-h: 150px;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body {
+    margin: 0; height: 100%;
+    background: var(--bg); color: var(--text);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-text-size-adjust: 100%;
+    overscroll-behavior: none;
+  }
+  body {
+    overflow: hidden;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none; -webkit-user-select: none;
+  }
+  button {
+    font: inherit; color: inherit; cursor: pointer;
+    -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+  }
+  button:disabled { opacity: .4; cursor: default; }
+  h1, h2, h3 { margin: 0; line-height: 1.2; }
+  h2 { font-size: 21px; }
+  h3 { font-size: 16px; margin-top: 22px; }
+  p { margin: 0; }
+  .muted { color: var(--muted); }
+  .small { font-size: 14px; }
+
+  /* ---------- Layout ---------- */
+  #app {
+    height: 100%; height: 100dvh;
+    display: flex; flex-direction: column;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  }
+  header { flex: none; display: flex; gap: 8px; align-items: center; padding: 10px 12px 6px; }
+  main {
+    flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
+    padding: 8px 16px 12px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  main > section { display: flex; flex-direction: column; gap: 12px; }
+
+  /* ---------- Controls ---------- */
+  .seg { flex: 1; display: flex; background: var(--panel); border-radius: 12px; padding: 4px; gap: 4px; }
+  .seg button {
+    flex: 1; min-height: 44px; border: 0; background: transparent; border-radius: 9px;
+    color: var(--muted); font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.15;
+  }
+  .seg button small { font-weight: 500; font-size: 12px; opacity: .8; }
+  .seg button[aria-pressed="true"] { background: var(--panel-2); color: var(--text); }
+  .icon-btn {
+    flex: none; width: 52px; height: 52px; border: 0; border-radius: 12px;
+    background: var(--panel); display: grid; place-items: center; color: var(--muted);
+  }
+  .btn {
+    min-height: 48px; padding: 0 16px; border-radius: 12px;
+    border: 1px solid var(--line); background: var(--panel); font-weight: 600;
+  }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .btn.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+  .row { display: flex; gap: 8px; }
+  .row > .btn { flex: 1; min-width: 0; padding: 0 8px; }
+  .pulse { animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(91,157,255,.0); } 50% { box-shadow: 0 0 0 4px rgba(91,157,255,.55); } }
+
+  /* ---------- Mic message ---------- */
+  .banner {
+    background: #2a2116; border: 1px solid #5a4322; color: #f6dcb3;
+    border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .banner .btn { align-self: flex-start; }
+
+  /* ---------- Note display, hold ring, meter ---------- */
+  .notes { display: flex; justify-content: center; gap: 14px; }
+  .note-box { position: relative; width: 136px; height: 136px; display: grid; place-items: center; flex: none; }
+  .note-box.plain { border-radius: 50%; }
+  .ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+  .ring circle { fill: none; stroke-width: 7; }
+  .ring .bg { stroke: var(--panel-2); }
+  .ring .fg { stroke: var(--good); stroke-linecap: round; stroke-dasharray: 339.29; stroke-dashoffset: 339.29; transition: stroke-dashoffset 70ms linear; }
+  .note-inner { text-align: center; }
+  .cap { font-size: 13px; color: var(--muted); }
+  .big { font-size: 42px; font-weight: 700; letter-spacing: -.5px; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .big.good { color: var(--good); }
+  .big.dim { color: var(--muted); }
+  .note-box.hit { animation: hit .55s ease-out; }
+  .note-box.hit .ring .fg { filter: drop-shadow(0 0 6px var(--good)); }
+  @keyframes hit { 0% { transform: scale(1); } 35% { transform: scale(1.09); } 100% { transform: scale(1); } }
+
+  .meter { position: relative; height: 44px; background: var(--panel); border-radius: 12px; overflow: hidden; }
+  .meter .zone { position: absolute; top: 0; bottom: 0; left: 50%; transform: translateX(-50%); background: rgba(60,207,126,.16); border-left: 1px solid rgba(60,207,126,.35); border-right: 1px solid rgba(60,207,126,.35); }
+  .meter .mid { position: absolute; top: 8px; bottom: 8px; left: 50%; width: 2px; margin-left: -1px; background: rgba(60,207,126,.6); }
+  .meter .needle { position: absolute; top: 5px; bottom: 5px; left: 50%; width: 8px; margin-left: -4px; border-radius: 4px; background: var(--muted); opacity: 0; transition: left 60ms linear, background-color .15s, opacity .15s; }
+  .meter .needle.on { opacity: 1; }
+  .meter .needle.good { background: var(--good); }
+  .meter .needle.warn { background: var(--warn); }
+  .meter-labels { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-top: -6px; }
+  .meter-labels span.act { color: var(--text); font-weight: 600; }
+  .status { text-align: center; font-size: 17px; min-height: 2.9em; display: flex; align-items: center; justify-content: center; }
+  .debug { font: 12px/1.3 ui-monospace, Menlo, Consolas, monospace; color: var(--muted); text-align: center; }
+
+  /* ---------- Exercises ---------- */
+  .list { display: flex; flex-direction: column; gap: 8px; }
+  .card {
+    display: flex; gap: 12px; align-items: flex-start; width: 100%; text-align: left;
+    padding: 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); min-height: 64px;
+  }
+  .card .num { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--panel-2); display: grid; place-items: center; font-size: 14px; color: var(--muted); font-weight: 700; }
+  .card .name { font-weight: 650; }
+  .card .desc { color: var(--muted); font-size: 14px; }
+  .card .sound { font-size: 13px; color: var(--accent); margin-top: 4px; }
+  .list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .link { background: none; border: 0; color: var(--accent); font-weight: 600; min-height: 44px; padding: 0 4px; }
+  .note { background: var(--panel); border-radius: 12px; padding: 12px 14px; color: var(--muted); font-size: 14px; }
+
+  .run-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .dots { display: flex; gap: 7px; justify-content: center; flex-wrap: wrap; min-height: 12px; }
+  .dots span { width: 11px; height: 11px; border-radius: 50%; background: var(--panel-2); transition: background-color .15s, transform .15s; }
+  .dots .cur { background: var(--accent); transform: scale(1.35); }
+  .dots .lit { background: var(--text); transform: scale(1.35); }
+  .dots .hit { background: var(--good); }
+  .dots .skip { background: #5b6270; }
+  #runCtrls { position: sticky; bottom: -12px; margin-top: auto; padding: 8px 0 12px; background: linear-gradient(rgba(14,16,20,0), var(--bg) 18px); }
+  .hint { text-align: center; color: var(--warn); font-size: 15px; }
+
+  .tally { display: flex; gap: 10px; }
+  .tally > div { flex: 1; background: var(--panel); border-radius: 14px; padding: 16px; text-align: center; }
+  .tally b { display: block; font-size: 36px; }
+  .tally span { color: var(--muted); font-size: 14px; }
+  ul.plain { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+
+  /* ---------- Range finder ---------- */
+  .step-cap { color: var(--accent); font-weight: 600; font-size: 14px; }
+  .center { display: flex; justify-content: center; }
+  .nudge { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
+  .nudge .lab { flex: 1; color: var(--muted); }
+  .nudge b { min-width: 64px; text-align: center; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .nudge button { width: 48px; height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-2); font-size: 24px; line-height: 1; }
+  .result-line { font-size: 19px; text-align: center; }
+
+  /* ---------- Keyboard ---------- */
+  .kb-wrap {
+    flex: none; overflow-x: auto; overflow-y: hidden;
+    touch-action: pan-x; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    background: #07080b; border-top: 1px solid var(--line);
+    padding: 0 0 env(safe-area-inset-bottom);
+    scrollbar-width: none;
+  }
+  .kb-wrap::-webkit-scrollbar { display: none; }
+  .kb { position: relative; height: var(--kb-h); }
+  .key { position: absolute; top: 0; touch-action: pan-x; }
+  .key.w {
+    width: var(--white-w); height: 100%; z-index: 1;
+    background: #eef0f4; border-right: 1px solid #b6bcc7; border-radius: 0 0 8px 8px; color: #4a5160;
+  }
+  .key.b {
+    width: var(--black-w); height: 60%; z-index: 2;
+    background: #1d2028; border: 1px solid #000; border-top: 0; border-radius: 0 0 7px 7px;
+    box-shadow: inset 0 -5px 0 #30353f; color: #8d95a5;
+  }
+  .key .lbl { position: absolute; left: 0; right: 0; bottom: 8px; text-align: center; font-size: 12px; font-weight: 600; pointer-events: none; }
+  .key.c .lbl { font-weight: 800; color: #1d2230; }
+  .key.out { filter: brightness(.48); }
+  .key.b.out { filter: brightness(.7); }
+  .key.w.target { background: #a9c9ff; }
+  .key.b.target { background: #3d78db; box-shadow: inset 0 -5px 0 #2a5bb0; }
+  .key.w.lit, .key.w.pressed { background: #7fb0ff; }
+  .key.b.lit, .key.b.pressed { background: #6aa2ff; }
+  .key .dot { position: absolute; left: 50%; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: var(--accent); border: 2px solid #fff; display: none; pointer-events: none; }
+  .key.w .dot { bottom: 34px; }
+  .key.b .dot { bottom: 12px; }
+  .key.sung .dot { display: block; }
+  .key.sung.ok .dot { background: var(--good); }
+  .key.sung.off .dot { background: var(--warn); }
+
+  /* ---------- Bottom sheet ---------- */
+  .backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.55); opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 20; }
+  .backdrop.open { opacity: 1; pointer-events: auto; }
+  .sheet {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 21;
+    max-height: 90dvh; overflow-y: auto; overscroll-behavior: contain;
+    background: var(--panel); border-radius: 18px 18px 0 0;
+    padding: 8px calc(18px + env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) calc(18px + env(safe-area-inset-left));
+    transform: translateY(105%); visibility: hidden;
+    transition: transform .25s ease, visibility 0s linear .25s;
+  }
+  .sheet.open { transform: none; visibility: visible; transition: transform .25s ease; }
+  .grabber { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 10px; }
+  .sheet-head { display: flex; justify-content: space-between; align-items: center; }
+  .sheet .seg { background: var(--bg); margin-top: 8px; }
+  .sheet p { margin-top: 6px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .chip { min-height: 44px; padding: 0 12px; border-radius: 22px; border: 1px solid var(--line); background: var(--panel-2); font-size: 14px; }
+  .chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+  .toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; margin-top: 4px; }
+  .toggle input { appearance: none; -webkit-appearance: none; width: 52px; height: 32px; border-radius: 16px; background: var(--panel-2); border: 1px solid var(--line); position: relative; flex: none; margin: 0; transition: background-color .15s; }
+  .toggle input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #c9ced8; transition: transform .15s; }
+  .toggle input:checked { background: var(--accent); border-color: var(--accent); }
+  .toggle input:checked::after { transform: translateX(20px); background: #fff; }
+  .sheet .full { width: 100%; margin-top: 10px; }
+
+  /* ---------- Start screen and toast ---------- */
+  .start {
+    position: fixed; inset: 0; z-index: 30; background: var(--bg);
+    display: flex; align-items: center; justify-content: center;
+    padding: calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom));
+  }
+  .start-inner { max-width: 380px; display: flex; flex-direction: column; gap: 18px; text-align: center; }
+  .start h1 { font-size: 30px; }
+  .start .btn { min-height: 60px; font-size: 20px; }
+  .toast {
+    position: fixed; left: 50%; top: calc(76px + env(safe-area-inset-top)); transform: translateX(-50%);
+    background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px;
+    z-index: 40; font-size: 14px; max-width: 90vw; text-align: center;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="seg" role="group" aria-label="Mode">
+      <button id="modeFree" aria-pressed="true">Free</button>
+      <button id="modeEx" aria-pressed="false">Exercises</button>
+    </div>
+    <button id="openSettings" class="icon-btn" aria-label="Settings">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+    </button>
+  </header>
+
+  <main id="main">
+    <!-- Microphone problems -->
+    <div id="micMsg" class="banner" hidden>
+      <p id="micMsgText"></p>
+      <button id="micRetry" class="btn">Try again</button>
+    </div>
+
+    <!-- Exercise run: header -->
+    <section id="runHead" hidden>
+      <div class="run-top"><b id="runName"></b><span id="runRound" class="muted small"></span></div>
+      <div class="muted small" style="margin-top:-8px">Sing on: <b id="runSound" style="color:var(--text)"></b></div>
+      <div id="runDots" class="dots"></div>
+    </section>
+
+    <!-- Note display, meter and hold ring (Free mode and exercises) -->
+    <section id="feedback">
+      <div class="notes">
+        <div class="note-box" id="targetBox">
+          <svg class="ring" viewBox="0 0 120 120" aria-hidden="true"><circle class="bg" cx="60" cy="60" r="54"/><circle class="fg" id="targetRing" cx="60" cy="60" r="54"/></svg>
+          <div class="note-inner"><div class="cap">Target</div><div class="big" id="targetName">—</div></div>
+        </div>
+        <div class="note-box">
+          <svg class="ring" viewBox="0 0 120 120" aria-hidden="true"><circle class="bg" cx="60" cy="60" r="54"/></svg>
+          <div class="note-inner"><div class="cap">You're singing</div><div class="big dim" id="sungName">—</div></div>
+        </div>
+      </div>
+      <div class="meter" aria-hidden="true"><div class="zone" id="meterZone"></div><div class="mid"></div><div class="needle" id="needle"></div></div>
+      <div class="meter-labels"><span id="lblLow">too low</span><span id="lblOk">in tune</span><span id="lblHigh">too high</span></div>
+      <div class="status" id="status" aria-live="polite">Tap a key below to hear a note, then sing it back.</div>
+      <div class="center" id="freeExtras"><button class="btn" id="replayTarget" disabled>Play the note again</button></div>
+      <div class="debug" id="debug" hidden></div>
+    </section>
+
+    <!-- Exercise run: controls -->
+    <section id="runCtrls" hidden>
+      <p id="runHint" class="hint" hidden>Having trouble? Listen again, or skip this note.</p>
+      <div class="row">
+        <button class="btn" id="btnReplay">Replay</button>
+        <button class="btn" id="btnSkip">Skip note</button>
+        <button class="btn" id="btnStop">Stop</button>
+      </div>
+    </section>
+
+    <!-- Exercise list -->
+    <section id="exList" hidden>
+      <div class="list-head">
+        <div><h2>Exercises</h2><p class="muted small" id="exRangeText"></p></div>
+        <button class="link" id="exChangeRange">Change range</button>
+      </div>
+      <div id="exNoRange" class="note" hidden>
+        <p>Exercises are fitted to your voice, so the app needs to know your comfortable range first.</p>
+        <div class="row" style="margin-top:10px">
+          <button class="btn primary" id="exFindRange">Find my range</button>
+          <button class="btn" id="exPickPreset">Pick a preset</button>
+        </div>
+      </div>
+      <div id="exCards" class="list"></div>
+      <p id="exHiddenNote" class="note" hidden></p>
+    </section>
+
+    <!-- One-time safety note -->
+    <section id="safetyView" hidden>
+      <h2>Before you start</h2>
+      <ul class="plain">
+        <li>Sing at a comfortable volume, like talking to a friend. There's no need to be loud.</li>
+        <li>Stop if anything hurts or feels strained. Rest and have a sip of water.</li>
+        <li>The app only checks whether you're on the right note. It can't check your breathing or technique.</li>
+      </ul>
+      <button class="btn primary" id="safetyOk">Got it, let's sing</button>
+    </section>
+
+    <!-- Exercise end screen -->
+    <section id="exEnd" hidden>
+      <h2 id="endTitle">Well done!</h2>
+      <p class="muted" id="endText"></p>
+      <div class="tally">
+        <div><b id="endHit">0</b><span>notes hit</span></div>
+        <div><b id="endSkip">0</b><span>notes skipped</span></div>
+      </div>
+      <div class="row">
+        <button class="btn primary" id="endAgain">Again</button>
+        <button class="btn" id="endBack">Back to list</button>
+      </div>
+    </section>
+
+    <!-- Range finder -->
+    <section id="rangeView" hidden>
+      <div class="step-cap" id="rfStepCap">Step 1 of 2</div>
+      <h2 id="rfTitle"></h2>
+      <p class="muted" id="rfHelp"></p>
+      <div id="rfLive">
+        <div class="center">
+          <div class="note-box" id="rfBox">
+            <svg class="ring" viewBox="0 0 120 120" aria-hidden="true"><circle class="bg" cx="60" cy="60" r="54"/><circle class="fg" id="rfRing" cx="60" cy="60" r="54"/></svg>
+            <div class="note-inner"><div class="cap" id="rfCap">You're singing</div><div class="big" id="rfNote">—</div></div>
+          </div>
+        </div>
+        <div class="status" id="rfStatus"></div>
+        <div class="row" id="rfCapturedRow" hidden>
+          <button class="btn" id="rfRetry">Try again</button>
+          <button class="btn primary" id="rfNext">Next</button>
+        </div>
+      </div>
+      <div id="rfResult" hidden>
+        <p class="result-line">Your comfortable range:<br><b id="rfRangeText"></b></p>
+        <p class="muted small" style="text-align:center;margin-top:4px">It's shown on the keyboard below. Fine-tune each end if you like.</p>
+        <div id="rfNudges"></div>
+        <p class="note" id="rfNarrow" hidden>Your range is under an octave (12 keys) for now, and that's completely fine. Exercises that need a full octave will stay hidden until your range grows.</p>
+        <div class="row" style="margin-top:10px">
+          <button class="btn" id="rfRestart">Start over</button>
+          <button class="btn primary" id="rfSave">Save my range</button>
+        </div>
+      </div>
+      <button class="btn ghost" id="rfPresets">Skip: choose a preset instead</button>
+    </section>
+
+    <!-- Range presets -->
+    <section id="presetView" hidden>
+      <h2>Choose a voice range</h2>
+      <p class="muted">Pick the one that sounds most like your voice. These are short, comfortable ranges for beginners. You can change this any time in Settings.</p>
+      <div class="list" id="presetList"></div>
+      <p class="muted small">Not sure? Deeper speaking voices usually fit Low to Medium. Lighter voices usually fit Medium-high or High.</p>
+      <div class="row">
+        <button class="btn" id="presetFinder">Find it by singing</button>
+        <button class="btn ghost" id="presetLater">Not now</button>
+      </div>
+    </section>
+  </main>
+
+  <div class="kb-wrap" id="kbWrap"><div class="kb" id="kb"></div></div>
+</div>
+
+<!-- Settings bottom sheet -->
+<div class="backdrop" id="backdrop"></div>
+<section class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+  <div class="grabber"></div>
+  <div class="sheet-head"><h2 id="sheetTitle">Settings</h2><button class="btn" id="sheetDone">Done</button></div>
+
+  <h3>Your vocal range</h3>
+  <p class="muted small" id="setRangeText"></p>
+  <div id="setNudges"></div>
+  <div class="chips" id="setPresets"></div>
+  <button class="btn full" id="setFinder">Find my range by singing</button>
+
+  <h3>How close counts as "in tune"</h3>
+  <p class="muted small">Measured in cents: 100 cents is the gap between two neighbouring piano keys.</p>
+  <div class="seg" id="setTol">
+    <button data-tol="15">Strict<small>±15 cents</small></button>
+    <button data-tol="25">Normal<small>±25 cents</small></button>
+    <button data-tol="35">Relaxed<small>±35 cents</small></button>
+  </div>
+
+  <h3>Any octave counts</h3>
+  <label class="toggle"><span>Accept the same note sung higher or lower</span><input type="checkbox" id="setOct"></label>
+  <p class="muted small">An octave is the same note, 12 keys higher or lower. Turn this on if a note is too high or too low for you to sing where it's played.</p>
+</section>
+
+<!-- First-run start screen (unlocks audio and asks for the microphone) -->
+<div class="start" id="startScreen">
+  <div class="start-inner">
+    <h1>Singing Trainer</h1>
+    <p>Hear a note, sing it back, and see straight away whether you're too low, too high or in tune.</p>
+    <button class="btn primary" id="startBtn">Start</button>
+    <p class="muted small">Your browser will ask to use the microphone so the app can hear you. Nothing is recorded or sent anywhere.</p>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script type="module">
+const PITCHY_URL = 'https://cdn.jsdelivr.net/npm/pitchy@4.1.0/+esm';
+const $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+
+/* =====================================================================
+   1. Note maths (frequency, note name, cents)
+   ===================================================================== */
+const NOTE_NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+const midiToFreq = m => 440 * Math.pow(2, (m - 69) / 12);
+const freqToMidi = f => 69 + 12 * Math.log2(f / 440);           // fractional MIDI number
+const pc = m => ((Math.round(m) % 12) + 12) % 12;               // pitch class 0..11
+const noteName = m => NOTE_NAMES[pc(m)] + (Math.floor(Math.round(m) / 12) - 1);
+const isBlack = m => [1, 3, 6, 8, 10].includes(pc(m));
+function nameToMidi(s) {
+  const r = /^([A-G])([#♯b♭]?)(-?\d)$/.exec(s);
+  if (!r) return NaN;
+  const base = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[r[1]];
+  const acc = r[2] === '#' || r[2] === '♯' ? 1 : r[2] ? -1 : 0;
+  return (parseInt(r[3], 10) + 1) * 12 + base + acc;
+}
+/** Fold a cents difference into -600..+600 so any octave counts. */
+function foldOctave(c) { const x = ((c % 1200) + 1200) % 1200; return x >= 600 ? x - 1200 : x; }
+function median(arr) {
+  const s = [...arr].sort((a, b) => a - b), n = s.length;
+  return n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2;
+}
+
+/* =====================================================================
+   2. Audio playback
+   ===================================================================== */
+let ctx = null, master = null;
+const voices = new Set();
+let quietUntil = 0;   // performance.now() time until which the mic is ignored (our own tone is playing)
+
+/** Create/resume the AudioContext. Must first be called inside a tap handler (iOS). */
+function ensureAudio() {
+  if (!ctx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    ctx = new AC({ latencyHint: 'interactive' });
+    const comp = ctx.createDynamicsCompressor();
+    master = ctx.createGain();
+    master.gain.value = 0.55;
+    master.connect(comp); comp.connect(ctx.destination);
+    // iOS unlock: play one silent sample inside the gesture.
+    const b = ctx.createBuffer(1, 1, 22050), s = ctx.createBufferSource();
+    s.buffer = b; s.connect(ctx.destination); s.start(0);
+  }
+  if (ctx.state !== 'running') ctx.resume().catch(() => {});
+  return ctx;
+}
+
+/** Play a note: triangle plus two soft sine harmonics, short attack, soft release. */
+function playNote(midi, dur = 0.7, when = 0) {
+  ensureAudio();
+  const now = ctx.currentTime;
+  const t0 = Math.max(now + 0.005, when || 0);
+  const f = midiToFreq(midi);
+  const env = ctx.createGain(), out = ctx.createGain();
+  env.gain.setValueAtTime(0, t0);
+  env.gain.linearRampToValueAtTime(0.6, t0 + 0.012);
+  env.gain.setTargetAtTime(0.38, t0 + 0.012, 0.12);      // gentle decay to sustain
+  env.gain.setTargetAtTime(0, t0 + dur, 0.09);            // soft release
+  env.connect(out); out.connect(master);
+  const partials = [['triangle', 1, 1], ['sine', 2, 0.28], ['sine', 3, 0.1]];
+  const end = t0 + dur + 0.6;
+  const oscs = partials.map(([type, mult, gain]) => {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.value = f * mult; g.gain.value = gain;
+    o.connect(g); g.connect(env); o.start(t0); o.stop(end);
+    return o;
+  });
+  const v = { out, oscs };
+  voices.add(v);
+  oscs[0].onended = () => voices.delete(v);
+  // Ignore the mic until the tone has died away, plus 150 ms and the output latency.
+  const lat = (ctx.outputLatency || ctx.baseLatency || 0) * 1000;
+  quietUntil = Math.max(quietUntil, performance.now() + (t0 - now + dur + 0.35) * 1000 + lat + 150);
+  return v;
+}
+
+/** Quickly fade out everything that is playing or scheduled. */
+function stopAll() {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  for (const v of voices) {
+    v.out.gain.setTargetAtTime(0, t, 0.015);
+    v.oscs.forEach(o => { try { o.stop(t + 0.12); } catch {} });
+  }
+  voices.clear();
+  quietUntil = performance.now() + 120 + 150;
+}
+
+/* =====================================================================
+   3. Mic input and pitch detection
+   ===================================================================== */
+const FFT_SIZE = 2048, MIN_CLARITY = 0.9, NOISE_RMS = 0.008, MIN_HZ = 60, MAX_HZ = 1200;
+let PitchDetector = null, detector = null, analyser = null, micStream = null, micBuf = null;
+let micState = 'off';          // off | on | error
+let pitchyTry = 0;
+function loadPitchy() {
+  if (PitchDetector) return Promise.resolve(PitchDetector);
+  const url = pitchyTry++ ? `${PITCHY_URL}?retry=${pitchyTry}` : PITCHY_URL;
+  return import(url).then(m => (PitchDetector = m.PitchDetector));
+}
+const pitchyPreload = loadPitchy().catch(() => null);   // start downloading straight away
+
+async function startMic() {
+  hideMicMsg();
+  try {
+    await pitchyPreload;
+    await loadPitchy().catch(() => { throw { name: 'PitchyLoad' }; });
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) throw { name: 'Insecure' };
+    if (micStream) micStream.getTracks().forEach(t => t.stop());
+    micStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      video: false,
+    });
+    ensureAudio();
+    const src = ctx.createMediaStreamSource(micStream);
+    analyser = ctx.createAnalyser();
+    analyser.fftSize = FFT_SIZE;
+    analyser.smoothingTimeConstant = 0;
+    src.connect(analyser);                    // not connected to the speakers
+    micBuf = new Float32Array(FFT_SIZE);
+    detector = PitchDetector.forFloat32Array(FFT_SIZE);
+    micState = 'on';
+    micStream.getAudioTracks()[0]?.addEventListener('ended', () => {
+      micState = 'error'; analyser = null;
+      showMicMsg('The microphone stopped (another app may be using it). Tap Try again to reconnect.');
+    });
+    requestWakeLock();
+    return true;
+  } catch (e) {
+    micState = 'error'; analyser = null;
+    const name = e?.name || '';
+    if (name === 'PitchyLoad') showMicMsg("Couldn't load the pitch detector. Check your internet connection, then tap Try again. You can still play notes on the keyboard.");
+    else if (name === 'Insecure') showMicMsg('The microphone only works on a secure (https) page. Open the app from its GitHub Pages link. You can still play notes on the keyboard.');
+    else if (name === 'NotFoundError' || name === 'OverconstrainedError') showMicMsg('No microphone was found. Connect one, then tap Try again. You can still play notes on the keyboard.');
+    else showMicMsg("The app can't hear you because microphone access is blocked. Tap Try again. If nothing pops up, allow the microphone for this site in your browser's settings. You can still play notes on the keyboard.");
+    return false;
+  }
+}
+
+// Smoothed pitch: median of the last 5 good frames.
+const hist = [];
+let misses = 0;
+const raw = { f: 0, clarity: 0, rms: 0 };
+/** Returns { midi: smoothed fractional MIDI or null, muted: true while our own tone plays }. */
+function readPitch(now) {
+  if (micState !== 'on' || !analyser) { hist.length = 0; return { midi: null, muted: false }; }
+  if (now < quietUntil) { hist.length = 0; misses = 0; return { midi: null, muted: true }; }
+  analyser.getFloatTimeDomainData(micBuf);
+  let sum = 0;
+  for (let i = 0; i < micBuf.length; i++) sum += micBuf[i] * micBuf[i];
+  raw.rms = Math.sqrt(sum / micBuf.length); raw.f = 0; raw.clarity = 0;
+  let midi = null;
+  if (raw.rms >= NOISE_RMS) {
+    const [f, clarity] = detector.findPitch(micBuf, ctx.sampleRate);
+    raw.f = f; raw.clarity = clarity;
+    if (clarity >= MIN_CLARITY && f >= MIN_HZ && f <= MAX_HZ) midi = freqToMidi(f);
+  }
+  if (midi === null) {
+    if (++misses >= 4) hist.length = 0;       // short dropouts keep the last reading
+  } else {
+    misses = 0; hist.push(midi);
+    if (hist.length > 5) hist.shift();
+  }
+  return { midi: hist.length >= 3 ? median(hist) : null, muted: false };
+}
+
+/* =====================================================================
+   4. Keyboard rendering and input
+   ===================================================================== */
+const KB_LOW = 36, KB_HIGH = 84;          // C2 .. C6
+const WHITE_W = 60, BLACK_W = 44;
+const kb = $('kb'), kbWrap = $('kbWrap');
+const keyEls = new Map();
+const keyCenter = new Map();
+
+function renderKeyboard() {
+  document.documentElement.style.setProperty('--white-w', WHITE_W + 'px');
+  document.documentElement.style.setProperty('--black-w', BLACK_W + 'px');
+  let whites = 0;
+  for (let m = KB_LOW; m <= KB_HIGH; m++) {
+    const el = document.createElement('div');
+    const black = isBlack(m);
+    el.className = 'key ' + (black ? 'b' : 'w') + (pc(m) === 0 ? ' c' : '');
+    el.dataset.midi = m;
+    let x;
+    if (black) { x = whites * WHITE_W - BLACK_W / 2; keyCenter.set(m, whites * WHITE_W); }
+    else { x = whites * WHITE_W; keyCenter.set(m, x + WHITE_W / 2); whites++; }
+    el.style.left = x + 'px';
+    if (!black) {
+      const l = document.createElement('span');
+      l.className = 'lbl';
+      l.textContent = pc(m) === 0 ? noteName(m) : NOTE_NAMES[pc(m)];
+      el.appendChild(l);
+    }
+    const d = document.createElement('span'); d.className = 'dot'; el.appendChild(d);
+    kb.appendChild(el); keyEls.set(m, el);
+  }
+  kb.style.width = whites * WHITE_W + 'px';
+}
+
+function setKeyboardRange(range) {
+  for (const [m, el] of keyEls) el.classList.toggle('out', !!range && (m < range.low || m > range.high));
+}
+let keyTarget = null;
+function setKeyTarget(m) {
+  if (keyTarget === m) return;
+  keyEls.get(keyTarget)?.classList.remove('target');
+  keyTarget = m;
+  keyEls.get(m)?.classList.add('target');
+}
+let sungKey = null, sungCls = '';
+function setSungKey(m, cls = '') {
+  if (m != null && !keyEls.has(m)) m = null;
+  if (m === sungKey && cls === sungCls) return;
+  const old = keyEls.get(sungKey);
+  old?.classList.remove('sung', 'ok', 'off');
+  sungKey = m; sungCls = cls;
+  const el = keyEls.get(m);
+  if (el) { el.classList.add('sung'); if (cls) el.classList.add(cls); }
+}
+function flashKey(m, ms, cls = 'lit') {
+  const el = keyEls.get(m); if (!el) return;
+  el.classList.add(cls);
+  setTimeout(() => el.classList.remove(cls), ms);
+}
+function scrollKeyboardTo(m, smooth = false) {
+  const x = keyCenter.get(clamp(Math.round(m), KB_LOW, KB_HIGH));
+  kbWrap.scrollTo({ left: x - kbWrap.clientWidth / 2, behavior: smooth ? 'smooth' : 'auto' });
+}
+function ensureKeyVisible(m) {
+  const x = keyCenter.get(m); if (x == null) return;
+  const l = kbWrap.scrollLeft, w = kbWrap.clientWidth;
+  if (x < l + 50 || x > l + w - 50) scrollKeyboardTo(m, true);
+}
+function centreOnRange() {
+  const r = settings.range;
+  scrollKeyboardTo(r ? (r.low + r.high) / 2 : 60);
+}
+
+kb.addEventListener('pointerdown', e => {
+  const el = e.target.closest('.key'); if (!el) return;
+  onKeyPress(parseInt(el.dataset.midi, 10));
+  flashKey(parseInt(el.dataset.midi, 10), 180, 'pressed');
+});
+kb.addEventListener('contextmenu', e => e.preventDefault());
+
+/* =====================================================================
+   5. Meter, note display and hold ring
+   ===================================================================== */
+const RING_C = 2 * Math.PI * 54;
+const els = {
+  targetName: $('targetName'), sungName: $('sungName'), targetRing: $('targetRing'), targetBox: $('targetBox'),
+  needle: $('needle'), zone: $('meterZone'), status: $('status'),
+  lblLow: $('lblLow'), lblOk: $('lblOk'), lblHigh: $('lblHigh'), debug: $('debug'),
+};
+function setRing(circle, frac) { circle.style.strokeDashoffset = RING_C * (1 - clamp(frac, 0, 1)); }
+let statusText = '', statusLockUntil = 0;
+function setStatus(t, lockMs = 0) {
+  const now = performance.now();
+  if (!lockMs && now < statusLockUntil) return;
+  if (lockMs) statusLockUntil = now + lockMs;
+  if (t !== statusText) { statusText = t; els.status.textContent = t; }
+}
+function setText(el, t) { if (el.textContent !== t) el.textContent = t; }
+function setMeterZone() { els.zone.style.width = settings.tolerance * 2 + '%'; }
+function meterIdle() {
+  els.needle.className = 'needle';
+  for (const l of [els.lblLow, els.lblOk, els.lblHigh]) l.classList.remove('act');
+}
+function setMeter(c, inTune) {
+  els.needle.style.left = (50 + clamp(c, -50, 50)) + '%';
+  els.needle.className = 'needle on ' + (inTune ? 'good' : 'warn');
+  els.lblLow.classList.toggle('act', !inTune && c < 0);
+  els.lblOk.classList.toggle('act', inTune);
+  els.lblHigh.classList.toggle('act', !inTune && c > 0);
+}
+function showSung(midi, good = false) {
+  setText(els.sungName, midi == null ? '—' : noteName(midi));
+  els.sungName.className = 'big ' + (midi == null ? 'dim' : good ? 'good' : '');
+}
+function showTarget(m) {
+  setText(els.targetName, m == null ? '—' : noteName(m));
+  setKeyTarget(m);
+}
+/** Plain-language advice for an off-pitch note (c = cents from target). */
+function offText(c) {
+  const low = c < 0, a = Math.abs(c), keys = Math.round(a / 100);
+  if (a <= 50) return low ? 'A little too low. Go up slightly.' : 'A little too high. Go down slightly.';
+  if (keys % 12 === 0) {
+    const n = keys / 12;
+    return `Right note, but ${n === 1 ? 'an octave' : n + ' octaves'} too ${low ? 'low' : 'high'}.`;
+  }
+  return `Too ${low ? 'low' : 'high'}: about ${keys} key${keys > 1 ? 's' : ''} ${low ? 'below' : 'above'}. Go ${low ? 'up' : 'down'}.`;
+}
+function pulseHit(box) {
+  box.classList.remove('hit'); void box.offsetWidth; box.classList.add('hit');
+  try { if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(35); } catch {}
+}
+
+const hold = { progress: 0, latched: false, awayMs: 0 };
+function resetHold() { hold.progress = 0; hold.latched = false; hold.awayMs = 0; setRing(els.targetRing, 0); }
+
+/** Runs every frame in Free mode and while singing in an exercise. */
+function feedbackTick(p, dt) {
+  const target = currentTarget();
+  const sm = p.midi;
+  if (target == null) {
+    meterIdle(); showSung(sm); setSungKey(sm == null ? null : Math.round(sm));
+    setStatus(micState === 'on' ? 'Tap a key below to hear a note, then sing it back.' : 'Tap a key below to hear a note.');
+    return;
+  }
+  if (state.view === 'run' && run.phase !== 'sing') {
+    meterIdle(); showSung(null); setSungKey(null);
+    if (run.phase === 'demo') setStatus('Listen…');
+    return;
+  }
+  if (micState !== 'on') { meterIdle(); showSung(null); setSungKey(null); setStatus('The microphone is off, so the app can’t hear you yet.'); return; }
+  if (p.muted) {
+    meterIdle(); showSung(null); setSungKey(null);
+    if (!hold.latched) setStatus('Listen…');
+    return;
+  }
+  if (sm == null) {
+    meterIdle(); showSung(null); setSungKey(null);
+    if (hold.latched) { hold.awayMs += dt; if (hold.awayMs > 400) resetHold(); return; }
+    hold.progress = Math.max(0, hold.progress - dt);
+    setRing(els.targetRing, hold.progress / holdNeeded());
+    setStatus('Now sing the note.');
+    return;
+  }
+  let c = (sm - target) * 100;
+  if (octaveOn()) c = foldOctave(c);
+  const inTune = Math.abs(c) <= settings.tolerance;
+  setMeter(c, inTune);
+  showSung(sm, inTune);
+  setSungKey(Math.round(sm), inTune ? 'ok' : 'off');
+  if (hold.latched) {                       // Free mode: already hit, wait until they stop or drift
+    if (inTune) hold.awayMs = 0;
+    else { hold.awayMs += dt; if (hold.awayMs > 300) resetHold(); }
+    return;
+  }
+  hold.progress = inTune ? hold.progress + dt : Math.max(0, hold.progress - dt * 1.5);
+  setRing(els.targetRing, hold.progress / holdNeeded());
+  setStatus(inTune ? 'In tune! Hold it…' : offText(c));
+  if (hold.progress >= holdNeeded()) onHit(target);
+}
+const holdNeeded = () => (state.view === 'run' ? 500 : 1000);
+
+function onHit(target) {
+  pulseHit(els.targetBox);
+  if (state.view === 'run') { runHit(); return; }
+  hold.latched = true; hold.awayMs = 0;
+  setRing(els.targetRing, 1);
+  setStatus(`Nice! You hit ${noteName(target)}.`, 1200);
+}
+
+/* =====================================================================
+   6. Range finder and presets
+   ===================================================================== */
+const PRESETS = [
+  { label: 'Low', voice: 'Bass', low: 'E2', high: 'C4' },
+  { label: 'Medium-low', voice: 'Baritone', low: 'G2', high: 'E4' },
+  { label: 'Medium', voice: 'Tenor', low: 'C3', high: 'G4' },
+  { label: 'Medium-high', voice: 'Alto', low: 'G3', high: 'D5' },
+  { label: 'High', voice: 'Soprano', low: 'C4', high: 'G5' },
+].map(p => ({ ...p, range: { low: nameToMidi(p.low), high: nameToMidi(p.high) } }));
+
+const rangeText = r => `${noteName(r.low)} to ${noteName(r.high)} (${r.high - r.low + 1} keys)`;
+const rf = { step: 1, low: null, high: null, anchor: null, samples: [], progress: 0, captured: null, ret: 'free' };
+
+function startRangeFinder(ret = 'free') {
+  rf.ret = ret;
+  closeSheet();
+  if (micState !== 'on') { showPresets(ret); return; }
+  rf.low = rf.high = null;
+  setView('range');
+  rfStep(1);
+}
+function rfStep(n) {
+  rf.step = n; rf.captured = null; rf.samples = []; rf.progress = 0; rf.anchor = null;
+  setRing($('rfRing'), 0);
+  $('rfCapturedRow').hidden = true;
+  $('rfLive').hidden = n === 3;
+  $('rfResult').hidden = n !== 3;
+  $('rfPresets').hidden = n === 3;
+  setKeyTarget(null);
+  if (n === 1) {
+    $('rfStepCap').textContent = 'Step 1 of 2';
+    $('rfTitle').textContent = 'Sing the lowest note you can hold comfortably.';
+    $('rfHelp').textContent = 'Start at your normal talking pitch and slide down a little. Stop where it still feels easy, not croaky. Hold it on "ah" until the circle fills.';
+    setKeyboardRange(null);
+    setText($('rfStatus'), 'Listening…');
+  } else if (n === 2) {
+    $('rfStepCap').textContent = 'Step 2 of 2';
+    $('rfTitle').textContent = 'Sing the highest note you can hold comfortably, without straining.';
+    $('rfHelp').textContent = 'Slide up from your talking pitch. Stop before it gets tight, squeaky or loud. Hold it until the circle fills.';
+    setKeyTarget(rf.low);
+    setText($('rfStatus'), 'Listening…');
+  } else {
+    $('rfStepCap').textContent = 'Your result';
+    $('rfTitle').textContent = 'Here’s your range.';
+    $('rfHelp').textContent = '';
+    renderRfResult();
+    scrollKeyboardTo((rf.low + rf.high) / 2, true);
+  }
+}
+function renderRfResult() {
+  const r = { low: rf.low, high: rf.high };
+  $('rfRangeText').textContent = rangeText(r);
+  $('rfNarrow').hidden = r.high - r.low >= 12;
+  setKeyboardRange(r);
+  renderNudges($('rfNudges'), r, nr => { rf.low = nr.low; rf.high = nr.high; renderRfResult(); });
+}
+function rangeTick(p, dt) {
+  if (rf.step > 2 || rf.captured != null) return;
+  const sm = p.midi;
+  setText($('rfNote'), sm == null ? '—' : noteName(sm));
+  setSungKey(sm == null ? null : Math.round(sm));
+  if (sm == null) {
+    rf.progress = Math.max(0, rf.progress - dt);
+    if (rf.progress === 0) { rf.samples = []; rf.anchor = null; }
+    if (!p.muted) setText($('rfStatus'), 'Listening… sing and hold one steady note.');
+  } else {
+    if (rf.anchor == null || Math.abs(sm - rf.anchor) > 0.5) { rf.anchor = sm; rf.samples = []; rf.progress = 0; }
+    rf.anchor = rf.anchor * 0.9 + sm * 0.1;
+    rf.samples.push(sm);
+    rf.progress += dt;
+    setText($('rfStatus'), 'Hold it steady…');
+  }
+  setRing($('rfRing'), rf.progress / 1000);
+  if (rf.progress >= 1000) rfCapture(clamp(Math.round(median(rf.samples)), KB_LOW, KB_HIGH));
+}
+function rfCapture(m) {
+  if (rf.step === 2 && m <= rf.low) {
+    rf.progress = 0; rf.samples = []; rf.anchor = null;
+    setText($('rfStatus'), `That wasn't higher than your lowest note (${noteName(rf.low)}). Try a higher note.`);
+    return;
+  }
+  rf.captured = m;
+  if (rf.step === 1) rf.low = m; else rf.high = m;
+  pulseHit($('rfBox'));
+  setText($('rfNote'), noteName(m));
+  setKeyTarget(m);
+  setSungKey(null);
+  scrollKeyboardTo(m, true);
+  setText($('rfStatus'), `Got it: ${noteName(m)}.`);
+  $('rfCapturedRow').hidden = false;
+}
+$('rfRetry').onclick = () => rfStep(rf.step);
+$('rfNext').onclick = () => rfStep(rf.step + 1);
+$('rfRestart').onclick = () => { rf.low = rf.high = null; rfStep(1); };
+$('rfPresets').onclick = () => showPresets(rf.ret);
+$('rfSave').onclick = () => { saveRange({ low: rf.low, high: rf.high }); goAfterRange(rf.ret); };
+
+/** "Lowest [-] C3 [+]" / "Highest [-] G4 [+]" controls. */
+function renderNudges(container, range, onChange) {
+  container.innerHTML = '';
+  const row = (label, key) => {
+    const d = document.createElement('div');
+    d.className = 'nudge';
+    d.innerHTML = `<span class="lab">${label}</span><button aria-label="${label} note down">−</button><b></b><button aria-label="${label} note up">+</button>`;
+    const [down, up] = d.querySelectorAll('button');
+    const val = d.querySelector('b');
+    if (!range) { val.textContent = '—'; down.disabled = up.disabled = true; }
+    else {
+      val.textContent = noteName(range[key]);
+      const lo = key === 'low' ? KB_LOW : range.low + 1;
+      const hi = key === 'low' ? range.high - 1 : KB_HIGH;
+      down.disabled = range[key] <= lo; up.disabled = range[key] >= hi;
+      const nudge = delta => {
+        const n = { ...range, [key]: clamp(range[key] + delta, lo, hi) };
+        ensureAudio(); playNote(n[key], 0.6);
+        onChange(n);
+      };
+      down.onclick = () => nudge(-1); up.onclick = () => nudge(1);
+    }
+    container.appendChild(d);
+  };
+  row('Lowest', 'low'); row('Highest', 'high');
+}
+
+function showPresets(ret = 'free') {
+  rf.ret = ret;
+  closeSheet();
+  const list = $('presetList');
+  list.innerHTML = '';
+  for (const p of PRESETS) {
+    const b = document.createElement('button');
+    b.className = 'card';
+    b.innerHTML = `<div><div class="name">${p.label}</div><div class="desc">${p.voice} · ${p.low} to ${p.high}</div></div>`;
+    b.onclick = () => { saveRange({ ...p.range }); goAfterRange(rf.ret); };
+    list.appendChild(b);
+  }
+  $('presetFinder').hidden = micState !== 'on';
+  setView('presets');
+}
+$('presetFinder').onclick = () => startRangeFinder(rf.ret);
+$('presetLater').onclick = () => setView(rf.ret === 'list' ? 'list' : 'free');
+
+function goAfterRange(ret) {
+  setView(ret === 'list' ? 'list' : 'free');
+  centreOnRange();
+  toast(`Range saved: ${noteName(settings.range.low)} to ${noteName(settings.range.high)}`);
+}
+
+/* =====================================================================
+   7. Exercise definitions and the exercise runner
+   ===================================================================== */
+// Patterns are semitones above the starting (lowest) note, major scale.
+const EXERCISES = [
+  { id: 'match', name: 'Match the note', desc: 'Hear one note, then sing it back. A new note each time.', sound: 'ah', pattern: [0], random: true, count: 12 },
+  { id: 'steps3', name: 'Three-note steps', desc: 'Step up three neighbouring notes, then back down.', sound: 'mah', pattern: [0, 2, 4, 2, 0] },
+  { id: 'scale5', name: 'Five-note scale', desc: 'Climb five notes of the scale, then come back down.', sound: 'nee, or hum', pattern: [0, 2, 4, 5, 7, 5, 4, 2, 0] },
+  { id: 'arp', name: 'Arpeggio', desc: 'Skip-steps: bottom, middle, top, middle, bottom.', sound: 'mah', pattern: [0, 4, 7, 4, 0] },
+  { id: 'arp8', name: 'Octave arpeggio', desc: 'Like the arpeggio, then on up to the same note 12 keys higher, and back.', sound: 'nay', pattern: [0, 4, 7, 12, 7, 4, 0] },
+  { id: 'jump8', name: 'Octave jump', desc: 'Leap from a note to the same note 12 keys higher, then back.', sound: 'ah', pattern: [0, 12, 0] },
+  { id: 'scale8', name: 'Full scale', desc: 'Do-re-mi all the way up to the next "do", then back down.', sound: 'la', pattern: [0, 2, 4, 5, 7, 9, 11, 12, 11, 9, 7, 5, 4, 2, 0] },
+];
+const span = ex => Math.max(...ex.pattern) - Math.min(...ex.pattern);
+const fits = (ex, r) => span(ex) <= r.high - r.low;
+
+/** All rounds for an exercise: start at the bottom, up a semitone at a time to the top, then back down. */
+function buildRounds(ex, range, rand = Math.random) {
+  if (ex.random) {
+    const size = range.high - range.low + 1, out = [];
+    let prev = null;
+    for (let k = 0; k < (ex.count || 12); k++) {
+      let m;
+      do { m = range.low + Math.floor(rand() * size); } while (size > 1 && m === prev);
+      out.push([m]); prev = m;
+    }
+    return out;
+  }
+  const base = Math.min(...ex.pattern);
+  const top = range.high - span(ex), starts = [];
+  for (let s = range.low; s <= top; s++) starts.push(s);
+  for (let s = top - 1; s >= range.low; s--) starts.push(s);
+  return starts.map(s => ex.pattern.map(p => s + p - base));
+}
+
+const run = { ex: null, rounds: [], r: 0, i: 0, phase: 'idle', hits: 0, skips: 0, token: 0, noteStart: 0, stuckDone: false, marks: [], demoIdx: -1 };
+let pendingEx = null;
+const later = (tok, ms, fn) => setTimeout(() => { if (tok === run.token) fn(); }, ms);
+
+function renderExerciseList() {
+  const r = settings.range;
+  $('exNoRange').hidden = !!r;
+  $('exChangeRange').hidden = !r;
+  $('exRangeText').textContent = r ? `Fitted to your range: ${noteName(r.low)} to ${noteName(r.high)}` : '';
+  const cards = $('exCards');
+  cards.innerHTML = '';
+  if (!r) { $('exHiddenNote').hidden = true; return; }
+  let hidden = 0, n = 0;
+  for (const ex of EXERCISES) {
+    if (!fits(ex, r)) { hidden++; continue; }
+    const b = document.createElement('button');
+    b.className = 'card';
+    b.innerHTML = `<span class="num">${++n}</span><div><div class="name"></div><div class="desc"></div><div class="sound"></div></div>`;
+    b.querySelector('.name').textContent = ex.name;
+    b.querySelector('.desc').textContent = ex.desc;
+    b.querySelector('.sound').textContent = `Sing on: ${ex.sound}`;
+    b.onclick = () => startExercise(ex);
+    cards.appendChild(b);
+  }
+  const note = $('exHiddenNote');
+  note.hidden = !hidden;
+  note.textContent = r.high - r.low < 12
+    ? `${hidden} exercise${hidden > 1 ? 's that need' : ' that needs'} a full octave (12 keys) ${hidden > 1 ? 'are' : 'is'} hidden until your range grows.`
+    : `${hidden} exercise${hidden > 1 ? 's are' : ' is'} hidden because ${hidden > 1 ? 'they need' : 'it needs'} a wider range than yours.`;
+}
+
+function startExercise(ex) {
+  ensureAudio();
+  if (!settings.range || !fits(ex, settings.range)) { setView('list'); return; }
+  if (!settings.safetySeen) { pendingEx = ex; setView('safety'); return; }
+  if (micState !== 'on') {
+    showMicMsg(micMsgText() || 'Exercises need the microphone so the app can hear you. Tap Try again.');
+    return;
+  }
+  Object.assign(run, { ex, rounds: buildRounds(ex, settings.range), r: 0, i: 0, hits: 0, skips: 0 });
+  $('runName').textContent = ex.name;
+  $('runSound').textContent = ex.sound;
+  setView('run');
+  beginRound();
+}
+function beginRound() {
+  run.i = 0;
+  run.marks = run.rounds[run.r].map(() => null);
+  const total = run.rounds.length;
+  $('runRound').textContent = run.ex.random ? `Note ${run.r + 1} of ${total}` : `Round ${run.r + 1} of ${total}`;
+  playDemo();
+}
+/** Play the current round's pattern once, lighting each key, then start listening. */
+function playDemo() {
+  const tok = ++run.token;
+  run.phase = 'demo';
+  resetHold();
+  stopAll(); ensureAudio();
+  setSkipLabel();
+  $('runHint').hidden = true; $('btnSkip').classList.remove('pulse');
+  const notes = run.rounds[run.r];
+  const step = 0.6, dur = 0.48, lead = 0.15;
+  const t0 = ctx.currentTime + lead;
+  ensureKeyVisible(notes[0]);
+  notes.forEach((m, k) => {
+    playNote(m, dur, t0 + k * step);
+    later(tok, (lead + k * step) * 1000, () => {
+      run.demoIdx = k; flashKey(m, dur * 1000);
+      showTarget(m); ensureKeyVisible(m); renderDots();
+    });
+  });
+  later(tok, (lead + notes.length * step) * 1000, () => { run.demoIdx = -1; run.phase = 'sing'; setSkipLabel(); setNoteTarget(); });
+}
+function setNoteTarget() {
+  const m = run.rounds[run.r][run.i];
+  run.noteStart = performance.now(); run.stuckDone = false;
+  $('runHint').hidden = true; $('btnSkip').classList.remove('pulse');
+  resetHold();
+  showTarget(m); ensureKeyVisible(m); renderDots();
+  setStatus('Your turn: sing the highlighted note.', 900);
+}
+function renderDots() {
+  const box = $('runDots'), notes = run.rounds[run.r] || [];
+  box.hidden = notes.length < 2;
+  if (box.children.length !== notes.length) box.innerHTML = notes.map(() => '<span></span>').join('');
+  [...box.children].forEach((d, k) => {
+    d.className = run.phase === 'demo' ? (k === run.demoIdx ? 'lit' : '')
+      : run.marks[k] || (k === run.i && run.phase === 'sing' ? 'cur' : '');
+  });
+}
+function setSkipLabel() { $('btnSkip').textContent = run.phase === 'demo' ? 'Start singing' : 'Skip note'; }
+function runHit() { run.hits++; run.marks[run.i] = 'hit'; advance('Nice!'); }
+function advance(msg) {
+  run.i++;
+  const tok = ++run.token;
+  if (run.i < run.rounds[run.r].length) { setNoteTarget(); if (msg) setStatus(`${msg} Next note.`, 700); return; }
+  run.phase = 'between';
+  renderDots(); setSkipLabel();
+  const next = run.rounds[run.r + 1];
+  let t = 'Round done.';
+  if (!next) t = 'All done!';
+  else if (!run.ex.random) t = next[0] > run.rounds[run.r][0] ? 'Next: one key higher.' : 'Next: one key lower.';
+  setStatus(msg ? `${msg} ${t}` : t, 800);
+  later(tok, 900, () => { run.r++; if (run.r >= run.rounds.length) finishExercise(true); else beginRound(); });
+}
+function runTick(now) {
+  if (run.phase !== 'sing' || run.stuckDone || now - run.noteStart < 10000) return;
+  run.stuckDone = true;                                  // stuck for 10 s: replay once, offer skip
+  playNote(run.rounds[run.r][run.i], 0.8);
+  $('runHint').hidden = false;
+  $('btnSkip').classList.add('pulse');
+}
+function finishExercise(completed) {
+  run.token++; run.phase = 'idle'; stopAll();
+  $('endTitle').textContent = completed ? 'Well done!' : 'Exercise stopped';
+  $('endText').textContent = completed
+    ? `You finished ${run.ex.name}.`
+    : `You stopped ${run.ex.name} part way through. That's fine.`;
+  $('endHit').textContent = run.hits;
+  $('endSkip').textContent = run.skips;
+  setView('end');
+}
+function abortExercise() { run.token++; run.phase = 'idle'; stopAll(); }
+
+$('btnReplay').onclick = () => { if (run.phase === 'sing' || run.phase === 'demo') playDemo(); };
+$('btnSkip').onclick = () => {
+  if (run.phase === 'demo') { run.token++; stopAll(); run.demoIdx = -1; run.phase = 'sing'; setSkipLabel(); setNoteTarget(); return; }
+  if (run.phase !== 'sing') return;
+  run.skips++; run.marks[run.i] = 'skip'; stopAll(); advance('');
+};
+$('btnStop').onclick = () => { if (run.phase !== 'idle') finishExercise(false); };
+$('endAgain').onclick = () => startExercise(run.ex);
+$('endBack').onclick = () => setView('list');
+$('safetyOk').onclick = () => {
+  settings.safetySeen = true; save();
+  const ex = pendingEx; pendingEx = null;
+  if (ex) startExercise(ex); else setView('list');
+};
+$('exFindRange').onclick = () => startRangeFinder('list');
+$('exPickPreset').onclick = () => showPresets('list');
+$('exChangeRange').onclick = () => openSheet();
+
+/* =====================================================================
+   8. Settings and persistence
+   ===================================================================== */
+const STORE_KEY = 'singing-trainer:v1';
+const settings = { range: null, tolerance: 25, octave: null, safetySeen: false };
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
+    const r = s.range;
+    if (r && Number.isInteger(r.low) && Number.isInteger(r.high) && r.low >= KB_LOW && r.high <= KB_HIGH && r.low < r.high) settings.range = r;
+    if ([15, 25, 35].includes(s.tolerance)) settings.tolerance = s.tolerance;
+    if (typeof s.octave === 'boolean') settings.octave = s.octave;
+    settings.safetySeen = s.safetySeen === true;
+  } catch {}
+}
+function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch {} }
+/** Any-octave matching: off by default once a range is set, on by default without one. */
+const octaveOn = () => settings.octave ?? !settings.range;
+
+function saveRange(r) {
+  settings.range = { low: r.low, high: r.high };
+  save();
+  setKeyboardRange(settings.range);
+  renderSettings();
+}
+
+function renderSettings() {
+  const r = settings.range;
+  $('setRangeText').textContent = r ? rangeText(r) : 'Not set yet. Pick a preset or find it by singing.';
+  renderNudges($('setNudges'), r, nr => saveRange(nr));
+  const chips = $('setPresets');
+  chips.innerHTML = '';
+  for (const p of PRESETS) {
+    const b = document.createElement('button');
+    b.className = 'chip';
+    b.textContent = `${p.label} (${p.voice})`;
+    b.setAttribute('aria-pressed', String(!!r && r.low === p.range.low && r.high === p.range.high));
+    b.onclick = () => { saveRange({ ...p.range }); centreOnRange(); };
+    chips.appendChild(b);
+  }
+  $('setFinder').hidden = micState !== 'on';
+  for (const b of $('setTol').children) b.setAttribute('aria-pressed', String(+b.dataset.tol === settings.tolerance));
+  $('setOct').checked = octaveOn();
+  setMeterZone();
+}
+$('setTol').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  settings.tolerance = +b.dataset.tol; save(); renderSettings();
+});
+$('setOct').onchange = e => { settings.octave = e.target.checked; save(); };
+$('setFinder').onclick = () => { abortIfRunning(); startRangeFinder(state.view === 'list' ? 'list' : 'free'); };
+
+function openSheet() { renderSettings(); $('sheet').classList.add('open'); $('backdrop').classList.add('open'); }
+function closeSheet() {
+  $('sheet').classList.remove('open'); $('backdrop').classList.remove('open');
+  if (state.view === 'list') renderExerciseList();
+}
+$('openSettings').onclick = openSheet;
+$('sheetDone').onclick = closeSheet;
+$('backdrop').onclick = closeSheet;
+
+/* =====================================================================
+   9. App state and wiring
+   ===================================================================== */
+const state = { view: 'start', freeTarget: null };
+const VIEWS = {
+  free: ['feedback', 'freeExtras'],
+  run: ['runHead', 'feedback', 'runCtrls'],
+  list: ['exList'], end: ['exEnd'], safety: ['safetyView'],
+  range: ['rangeView'], presets: ['presetView'],
+};
+const ALL_SECTIONS = ['runHead', 'feedback', 'freeExtras', 'runCtrls', 'exList', 'exEnd', 'safetyView', 'rangeView', 'presetView'];
+
+function currentTarget() {
+  if (state.view === 'free') return state.freeTarget;
+  if (state.view === 'run') return run.phase === 'idle' ? null : run.rounds[run.r]?.[run.i] ?? null;
+  return null;
+}
+function setView(v) {
+  if (state.view === 'run' && v !== 'run' && run.phase !== 'idle') abortExercise();
+  state.view = v;
+  const show = new Set(VIEWS[v] || []);
+  for (const id of ALL_SECTIONS) $(id).hidden = !show.has(id);
+  const exMode = ['list', 'run', 'end', 'safety'].includes(v);
+  $('modeFree').setAttribute('aria-pressed', String(v === 'free'));
+  $('modeEx').setAttribute('aria-pressed', String(exMode));
+  if (v !== 'range') setKeyboardRange(settings.range);
+  setSungKey(null); meterIdle(); resetHold(); statusLockUntil = 0;
+  if (v === 'free') { showTarget(state.freeTarget); $('replayTarget').disabled = state.freeTarget == null; }
+  else if (v !== 'range') setKeyTarget(null);
+  if (v === 'list') renderExerciseList();
+  $('main').scrollTop = 0;
+}
+function abortIfRunning() { if (state.view === 'run' && run.phase !== 'idle') abortExercise(); }
+
+function onKeyPress(m) {
+  ensureAudio();
+  if (state.view === 'free') {
+    stopAll();
+    state.freeTarget = m;
+    showTarget(m); resetHold();
+    $('replayTarget').disabled = false;
+  } else if (state.view === 'run') {
+    // Hearing a reference is fine mid-exercise; it doesn't change the target.
+  } else stopAll();
+  playNote(m);
+}
+$('replayTarget').onclick = () => { if (state.freeTarget != null) { stopAll(); resetHold(); playNote(state.freeTarget); } };
+$('modeFree').onclick = () => setView('free');
+$('modeEx').onclick = () => { if (state.view !== 'run') setView('list'); };
+
+// Microphone message
+const hideMicMsg = () => { $('micMsg').hidden = true; };
+const micMsgText = () => $('micMsg').hidden ? '' : $('micMsgText').textContent;
+function showMicMsg(t) { $('micMsgText').textContent = t; $('micMsg').hidden = false; }
+$('micRetry').onclick = async () => {
+  ensureAudio();
+  if (await startMic()) {
+    toast('Microphone on');
+    if (state.view === 'presets') $('presetFinder').hidden = false;
+    renderSettings();
+  }
+};
+
+// Screen wake lock while the mic is on
+let wakeLock = null;
+async function requestWakeLock() {
+  try {
+    if (micState === 'on' && 'wakeLock' in navigator && document.visibilityState === 'visible' && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    }
+  } catch { wakeLock = null; }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') requestWakeLock();
+  else if (state.view === 'run' && run.phase === 'demo') { run.token++; stopAll(); run.phase = 'sing'; setSkipLabel(); setNoteTarget(); }
+});
+// iOS can suspend audio (calls, other apps). Any tap resumes it.
+for (const ev of ['pointerdown', 'touchend', 'click']) {
+  document.addEventListener(ev, () => { if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {}); }, { capture: true, passive: true });
+}
+document.addEventListener('gesturestart', e => e.preventDefault());
+document.addEventListener('dblclick', e => e.preventDefault());
+
+let toastTimer = 0;
+function toast(t, ms = 2200) {
+  const el = $('toast'); el.textContent = t; el.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, ms);
+}
+
+// Main loop
+let lastT = performance.now();
+const debugOn = params.has('debug');
+function frame(now) {
+  const dt = Math.min(100, now - lastT); lastT = now;
+  const p = readPitch(now);
+  const v = state.view;
+  if (v === 'range') rangeTick(p, dt);
+  else if (v === 'free' || v === 'run') feedbackTick(p, dt);
+  else setSungKey(p.midi == null ? null : Math.round(p.midi));
+  if (v === 'run') runTick(now);
+  if (debugOn) {
+    els.debug.hidden = false;
+    els.debug.textContent = `raw ${raw.f.toFixed(1)} Hz · clarity ${raw.clarity.toFixed(2)} · rms ${raw.rms.toFixed(3)} · ${p.muted ? 'muted' : p.midi == null ? '—' : p.midi.toFixed(2)}`;
+  }
+  requestAnimationFrame(frame);
+}
+
+// Start button: unlocks audio (inside the tap) and asks for the mic
+$('startBtn').onclick = async () => {
+  ensureAudio();
+  const btn = $('startBtn');
+  btn.disabled = true; btn.textContent = 'Starting…';
+  const ok = await startMic();
+  $('startScreen').hidden = true;
+  requestAnimationFrame(frame);
+  if (settings.range) { setView('free'); centreOnRange(); }
+  else if (ok) startRangeFinder('free');
+  else showPresets('free');
+};
+
+// Boot
+load();
+renderKeyboard();
+setKeyboardRange(settings.range);
+setMeterZone();
+renderSettings();
+setView('free');
+requestAnimationFrame(centreOnRange);
+
+/* ---------------------------------------------------------------------
+   Self-checks: open the page with ?test and look at the console.
+   --------------------------------------------------------------------- */
+async function runSelfTests() {
+  const results = [];
+  const check = (name, ok, detail = '') => results.push({ check: name, result: ok ? 'PASS' : 'FAIL', detail });
+
+  // Note maths
+  let rt = true;
+  for (let m = 21; m <= 108; m++) if (Math.abs(freqToMidi(midiToFreq(m)) - m) > 1e-9) rt = false;
+  check('MIDI → Hz → MIDI round trip (A0 to C8)', rt);
+  let nt = true;
+  for (let m = 21; m <= 108; m++) if (nameToMidi(noteName(m).replace('♯', '#')) !== m) nt = false;
+  check('MIDI → name → MIDI round trip (A0 to C8)', nt);
+  check('A4 = 440 Hz, C4 ≈ 261.63 Hz', Math.abs(midiToFreq(69) - 440) < 1e-9 && Math.abs(midiToFreq(60) - 261.6256) < 1e-3);
+  check('Note names (A4, C4, C♯4, E2)', noteName(69) === 'A4' && noteName(60) === 'C4' && noteName(61) === 'C♯4' && noteName(40) === 'E2');
+  check('Cents: 440 Hz × 2^(15/1200) is +15 cents', Math.abs((freqToMidi(440 * 2 ** (15 / 1200)) - 69) * 100 - 15) < 1e-6);
+  check('Octave folding', Math.abs(foldOctave(1190) + 10) < 1e-9 && Math.abs(foldOctave(-1210) + 10) < 1e-9 && Math.abs(foldOctave(1205) - 5) < 1e-9);
+  check('Median of 5 ignores one octave error', Math.abs(median([57, 57.02, 69, 56.98, 57.01]) - 57.01) < 1e-9);
+
+  // Detector on a generated 440 Hz sine
+  try {
+    const PD = await loadPitchy();
+    for (const sr of [44100, 48000]) {
+      const buf = new Float32Array(FFT_SIZE);
+      for (let i = 0; i < buf.length; i++) buf[i] = 0.5 * Math.sin(2 * Math.PI * 440 * i / sr);
+      const [f, clarity] = PD.forFloat32Array(FFT_SIZE).findPitch(buf, sr);
+      const c = (freqToMidi(f) - 69) * 100;
+      check(`440 Hz sine at ${sr} Hz sample rate → A4 within ±2 cents`, noteName(freqToMidi(f)) === 'A4' && Math.abs(c) <= 2 && clarity >= MIN_CLARITY,
+        `${f.toFixed(2)} Hz, ${c >= 0 ? '+' : ''}${c.toFixed(2)} cents, clarity ${clarity.toFixed(3)}`);
+    }
+  } catch (e) {
+    check('Pitch detector loads', false, String(e));
+  }
+
+  // Exercises stay inside each preset range and go up, then back down, by semitones
+  for (const p of PRESETS) {
+    const r = p.range;
+    for (const ex of EXERCISES) {
+      if (!fits(ex, r)) { check(`${p.label}: ${ex.name} hidden (too wide)`, span(ex) > r.high - r.low); continue; }
+      const sets = ex.random ? Array.from({ length: 50 }, () => buildRounds(ex, r)) : [buildRounds(ex, r)];
+      let inside = true, shape = true, updown = true;
+      for (const rounds of sets) {
+        for (const rd of rounds) {
+          if (rd.some(m => m < r.low || m > r.high)) inside = false;
+          if (rd.length !== ex.pattern.length || rd.some((m, k) => m - rd[0] !== ex.pattern[k] - ex.pattern[0])) shape = false;
+        }
+        if (!ex.random) {
+          const starts = rounds.map(rd => Math.min(...rd)), top = r.high - span(ex);
+          let k = 0;
+          while (k + 1 < starts.length && starts[k + 1] === starts[k] + 1) k++;
+          const peak = starts[k];
+          while (k + 1 < starts.length && starts[k + 1] === starts[k] - 1) k++;
+          updown = starts[0] === r.low && peak === top && k === starts.length - 1 && starts[k] === r.low
+            && Math.max(...rounds.flat()) === r.high;
+        } else if (rounds.length !== ex.count) updown = false;
+      }
+      check(`${p.label} (${p.low}–${p.high}): ${ex.name}`, inside && shape && updown,
+        `${sets[0].length} rounds${inside ? '' : ', OUTSIDE RANGE'}${shape ? '' : ', WRONG SHAPE'}${updown ? '' : ', NOT UP-THEN-DOWN'}`);
+    }
+  }
+  // A narrow (under an octave) range hides octave exercises
+  const narrow = { low: nameToMidi('C3'), high: nameToMidi('A3') };
+  check('Range under an octave hides octave exercises', EXERCISES.filter(ex => !fits(ex, narrow)).map(e => e.id).join() === 'arp8,jump8,scale8');
+
+  const failed = results.filter(r => r.result === 'FAIL').length;
+  console.group(`Singing Trainer self-checks: ${results.length - failed}/${results.length} passed`);
+  console.table(results);
+  for (const r of results) console.log(`${r.result}  ${r.check}${r.detail ? '  [' + r.detail + ']' : ''}`);
+  console.groupEnd();
+  toast(failed ? `Self-checks: ${failed} failed (see console)` : `Self-checks: all ${results.length} passed`, 6000);
+  return results;
+}
+if (params.has('test')) runSelfTests();
+</script>
+</body>
+</html>
